@@ -112,6 +112,7 @@ function gStatus(){
   $('gUpload').textContent=`把本機行程上傳到 Google 預設日曆（${db.events.length} 筆）`;
   $('gDisconnect').classList.toggle('hidden',!G.want);
   gRenderCals();
+  if(typeof syncUI==='function') syncUI();
 }
 function gRenderCals(){
   $('gCalBox').classList.toggle('hidden',!gReady()||!G.cals.length);
@@ -141,5 +142,5 @@ $('gUpload').onclick=async()=>{
     catch(err){alert(err.message); break;}
   }
   save(); alert(`已上傳 ${ok} 筆`); await gSync(true); gStatus();};
-setInterval(()=>{if(gReady()&&!document.hidden) gSync(true)},5*60e3);
+setInterval(()=>{if(gReady()&&!document.hidden) gSync(true); else gStatus();},5*60e3);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&gReady()) gSync(true)});

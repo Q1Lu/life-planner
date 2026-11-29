@@ -77,14 +77,21 @@ async function driveSync(){
   S.busy=false; syncUI();
   if(S.again){S.again=false; driveSync();}
 }
+// 上方的同步狀態：沒連線或授權過期（Google 每小時要重新確認一次）時要看得到，點一下就重新連線
 function syncUI(){
   const el=$('syncState');
-  if(!gReady()){el.textContent=''; return;}
+  if(!gReady()){
+    el.textContent=G.want?'🔄 點我同步':'☁️ 未同步';
+    el.title=G.want?'Google 授權過期了（每小時要重新確認一次），點一下重新連線並同步':'還沒連接 Google：連接後手機、電腦和 Claude App 的資料才會互通';
+    el.style.color='var(--red)'; return;
+  }
   el.textContent=S.busy?'☁️ 同步中…':S.err?'⚠️ 同步失敗':S.last?'☁️ 已同步':'☁️';
   el.title=S.err||(S.last?'和 Claude App 透過雲端硬碟「生活手帳同步」資料夾同步，上次同步 '+new Date(S.last).toLocaleTimeString()+'（點一下立即同步）':'點一下立即同步');
   el.style.color=S.err?'var(--red)':'';
 }
-$('syncState').onclick=()=>{if(S.err&&!S.busy) alert(S.err); driveSync();};
+$('syncState').onclick=()=>{
+  if(!gReady()) return G.want&&G.clientId?gConnect():$('gBtn').click();
+  if(S.err&&!S.busy) alert(S.err); driveSync();};
 setInterval(()=>{if(gReady()&&!document.hidden) driveSync();},60e3);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&gReady()) driveSync();});
 // 第一次同步在 main.js 啟動（等所有檔案都載入後）
