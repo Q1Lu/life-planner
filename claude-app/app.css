@@ -64,3 +64,32 @@ button.btn.danger{background:var(--red)}
 .is-link{background:none;border:0;color:#a1a1aa;font-size:12px;cursor:pointer}
 .is-link:hover{color:#fff}
 #island button:focus-visible,#island input:focus-visible{outline:2px solid #5d7bff;outline-offset:2px}
+/* 動態島的分頁 */
+.is-tabs{display:flex;gap:2px;margin:2px -6px 8px;overflow-x:auto;scrollbar-width:none}
+.is-tab{flex:1;white-space:nowrap;border:0;background:none;color:#a1a1aa;font-size:12px;padding:6px 4px;border-radius:8px;cursor:pointer}
+.is-tab:hover{background:#18181b;color:#fff}
+.is-tab.on{background:#27272a;color:#fff;font-weight:700}
+.is-pane{display:none}
+.is-pane.on{display:block}
+.is-unit{font-size:14px;font-weight:600;color:#a1a1aa}
+.is-bar{height:8px;border-radius:99px;background:#27272a;overflow:hidden;margin:4px 0 6px}
+.is-bar i{display:block;height:100%;background:linear-gradient(90deg,#3b82f6,#60a5fa);border-radius:99px;transition:width .3s}
+.is-note{font-size:12px;line-height:1.6;margin:4px 0 8px}
+.is-set{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;font-size:12px;color:#d4d4d8;margin-top:6px}
+.is-set input,.is-set select{background:#18181b;border:1px solid #3f3f46;border-radius:6px;color:#fff;padding:3px 6px;font-size:12px;color-scheme:dark}
+.is-set input[type=number]{width:64px}
+.is-set input[name=n]{flex:1;min-width:120px}
+.is-q{font-size:12px;color:#a1a1aa;margin:8px 0 4px;white-space:pre-wrap}
+.is-a{font-size:13px;line-height:1.65;white-space:pre-wrap;background:#18181b;border-radius:10px;padding:8px 10px;margin-bottom:8px;max-height:300px;overflow-y:auto;user-select:text;-webkit-user-select:text}
+.is-shelf{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.is-shelf li{display:flex;align-items:center;gap:4px}
+.is-sitem{flex:1;min-width:0;text-align:left;background:#18181b;border:1px solid #27272a;border-radius:8px;color:#f5f5f7;font-size:12px;padding:6px 8px;cursor:pointer}
+.is-sitem:hover{border-color:#5d7bff}
+.is-sitem img{display:block;max-width:100%;max-height:90px;border-radius:4px}
+.is-ell2{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-wrap;word-break:break-all}
+.is-mini.on{opacity:1}
+.is-clocks{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:6px;margin-bottom:6px}
+.is-zone{position:relative;background:#18181b;border-radius:10px;padding:6px 10px;font-size:11px}
+.is-zone b{display:block;font-size:20px;font-variant-numeric:tabular-nums;color:#fff}
+.is-x{position:absolute;top:2px;right:4px;font-size:10px;opacity:0}
+.is-zone:hover .is-x{opacity:.6}

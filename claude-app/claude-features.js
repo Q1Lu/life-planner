@@ -237,7 +237,7 @@ function renderPermBar(){
 }
 $('permAsk').onclick=async()=>{
   try{DPERM=await DESK.permissions.request(['notifications','menu-bar','shortcuts']);}catch(e){}
-  renderPermBar(); updateTray(true); setupShortcut();
+  renderPermBar(); updateTray(true); setupShortcut(); setupIslandKeys();
   if(DPERM.notifications==='granted') DESK.notification.show({body:'📒 生活手帳：通知已開啟，時間到會提醒你'}).catch(()=>{});
 };
 $('permLater').onclick=()=>$('permBar').classList.add('hidden');
@@ -266,16 +266,16 @@ function notify(msg,title='🍅 番茄鐘'){
   if(winMode==='island'&&ok) islandStart();
   $('miniBtn').classList.remove('hidden');
   await refreshPerms();
-  updateTray(true); setupShortcut();
+  updateTray(true); setupShortcut(); setupIslandKeys();
   setInterval(()=>updateTray(),5000);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden) refreshPerms();});
 })();
 $('miniBtn').onclick=()=>setWinMode('island');
 
-/* 動態島（只在安裝好的 App 視窗裡）
-   收起來：螢幕上方中間一個黑色小膠囊，顯示番茄鐘、快到的行程或今天的習慣進度
-   滑鼠移到膠囊上（或螢幕最上緣的這一段）就展開：番茄鐘、行程、今天的待辦、習慣 +1、快速新增待辦
-   滑鼠離開就縮回去。視窗大小固定，收起來時讓滑鼠穿過透明的地方 */
+/* 動態島（只在安裝好的 App 視窗裡，功能參考 NusaLike）
+   收起來：螢幕上方中間一個黑色小膠囊，顯示時間、番茄鐘或快到的行程、習慣進度、電量
+   滑鼠移到膠囊上（或螢幕最上緣的這一段）就展開，分頁有：今天、專注、喝水、問答、架子、時鐘
+   滑鼠離開就縮回去；視窗大小永遠剛好等於看得到的東西 */
 let isOpen=false, isRect=null, isCur=null, isLeave=0, isMsg='', isMsgT=0, BAT=null;
 navigator.getBattery?.().then(b=>{BAT=b;}).catch(()=>{});
 function isBat(){   // 桌機沒有電池時瀏覽器會回報「充電中 100%」，這種就不顯示
@@ -284,6 +284,7 @@ function isBat(){   // 桌機沒有電池時瀏覽器會回報「充電中 100%�
   return `<span class="is-bat${!BAT.charging&&p<=20?' low':''}">${BAT.charging?'⚡':'🔋'}${p}%</span>`;
 }
 const isEsc=t=>esc(String(t??''));
+const isH=(id,h)=>{const el=$(id); if(el._h!==h){el._h=h; el.innerHTML=h;}};   // 內容沒變就不重畫，點擊才不會被吃掉
 function isHabits(){
   const d=habitDay(); hIdx=new Map(db.hdone.map(r=>[r.id,r]));
   return db.hitems.filter(it=>started(it,d)&&shows(it,d)).map(it=>({it,v:periodVal(d,it),T:tgt(it)}))
@@ -309,22 +310,36 @@ function renderIsland(){
   if(winMode!=='island') return;
   const box=$('island'); if(!box) return;
   box.classList.toggle('open',isOpen);
-  $('isPill').innerHTML=isPill();
+  isH('isPill',isPill());
   if(isOpen) renderIslandBody();
   isFit();
 }
+const IS_TABS=[['today','📋 今天'],['focus','🍅 專注'],['water','💧 喝水'],['ask','💬 問答'],['shelf','📌 架子'],['clock','🕐 時鐘']];
+let isTab=IS_TABS.some(t=>t[0]===ls('isTab'))?ls('isTab'):'today';
+function isGoTab(t){isTab=t; ls('isTab',t); renderIsland(); if(t==='ask') setTimeout(()=>$('isAskText').focus(),0);}
 function renderIslandBody(){
-  const st=pStarted(), focus=P.mode==='focus';
-  $('isPomo').innerHTML=`<div class="is-big" style="color:${focus?'#ff7a7f':'#34d399'}">${fmtClock(pShown())}</div>
-    <div class="grow is-sub">${isUp()?'正計時':PLABEL[P.mode]}${P.running?' 中':st?'（暫停）':''}<div class="is-dim is-ell">${isEsc(focus?(pTaskTitle(P.todoId)||'不指定工作'):'休息一下，喝口水')}</div></div>
-    <button data-is="go" class="is-btn is-pri" title="${P.running?'暫停':'開始'}">${P.running?'⏸':'▶'}</button>
-    ${focus&&st?'<button data-is="fin" class="is-btn" title="結束並記錄">■</button>':''}`;
+  isH('isTabs',IS_TABS.map(([k,l])=>`<button data-is="tab" data-id="${k}" class="is-tab${k===isTab?' on':''}">${l}</button>`).join(''));
+  document.querySelectorAll('#isBody .is-pane').forEach(p=>p.classList.toggle('on',p.dataset.pane===isTab));
+  ({today:isRenderToday,focus:isRenderFocus,water:isRenderWater,ask:isRenderAsk,shelf:isRenderShelf,clock:isRenderClock})[isTab]();
+}
+function isRenderToday(){
   const ne=isNextEv();
-  $('isEv').innerHTML=ne?`📅 <b>${isEsc(ne.ev.start)}</b> ${isEsc(ne.ev.title)}`:'<span class="is-dim">📅 今天接下來沒有行程</span>';
+  isH('isEv',ne?`📅 <b>${isEsc(ne.ev.start)}</b> ${isEsc(ne.ev.title)}`:'<span class="is-dim">📅 今天接下來沒有行程</span>');
   const ds=todayStr(), open=db.todos.filter(x=>!x.done).sort(todoCmp);
-  const list=[...open.filter(x=>x.due&&x.due<=ds),...open.filter(x=>!(x.due&&x.due<=ds))].slice(0,4);
-  $('isTodo').innerHTML=list.map(x=>`<li><button data-is="tg" data-id="${x.id}" class="is-chk" title="完成"></button><span class="grow is-ell">${isEsc(x.text)}</span>${x.due&&x.due<ds?'<span class="is-red">逾期</span>':x.due===ds?`<span class="is-dim">${x.dueTime||'今天'}</span>`:''}<button data-is="pomo" data-id="${x.id}" class="is-mini" title="用番茄鐘做這項">🍅</button></li>`).join('')||'<li class="is-dim">待辦都做完了 🎉</li>';
-  $('isHab').innerHTML=isHabits().slice(0,8).map(({it,v,T})=>`<button data-is="hb" data-id="${it.id}" class="is-chip${v>=T?' done':''}" title="按一下 +${+it.step||1}，右鍵 −1">${isEsc(it.name)} <b>${v>=T&&T===1?'✓':`${v}/${T}`}</b></button>`).join('')||'<span class="is-dim">今天沒有習慣</span>';
+  const list=[...open.filter(x=>x.due&&x.due<=ds),...open.filter(x=>!(x.due&&x.due<=ds))].slice(0,5);
+  isH('isTodo',list.map(x=>`<li><button data-is="tg" data-id="${x.id}" class="is-chk" title="完成"></button><span class="grow is-ell">${isEsc(x.text)}</span>${x.due&&x.due<ds?'<span class="is-red">逾期</span>':x.due===ds?`<span class="is-dim">${x.dueTime||'今天'}</span>`:''}<button data-is="pomo" data-id="${x.id}" class="is-mini" title="用番茄鐘做這項">🍅</button></li>`).join('')||'<li class="is-dim">待辦都做完了 🎉</li>');
+  isH('isHab',isHabits().slice(0,10).map(({it,v,T})=>`<button data-is="hb" data-id="${it.id}" class="is-chip${v>=T?' done':''}" title="按一下 +${+it.step||1}，右鍵 −1">${isEsc(it.name)} <b>${v>=T&&T===1?'✓':`${v}/${T}`}</b></button>`).join('')||'<span class="is-dim">今天沒有習慣</span>');
+}
+function isRenderFocus(){
+  const st=pStarted(), focus=P.mode==='focus';
+  isH('isPomo',`<div class="is-big" style="color:${focus?'#ff7a7f':'#34d399'}">${fmtClock(pShown())}</div>
+    <div class="grow is-sub">${isUp()?'正計時':PLABEL[P.mode]}${P.running?' 中':st?'（暫停）':''}<div class="is-dim is-ell">${isEsc(focus?(pTaskTitle(P.todoId)||'不指定工作'):'休息一下，喝口水')}</div><div class="is-dim">這一輪完成 ${P.cycles||0}／${PSET.every} 個</div></div>
+    <button data-is="go" class="is-btn is-pri" title="${P.running?'暫停':'開始'}">${P.running?'⏸':'▶'}</button>
+    ${focus&&st?'<button data-is="fin" class="is-btn" title="結束並記錄">■</button>':''}`);
+  isH('isPModes',Object.keys(PLABEL).map(m=>`<button data-is="pmode" data-id="${m}" class="is-chip${P.mode===m?' done':''}">${PLABEL[m]} ${PSET[m]} 分</button>`).join(''));
+  const d=habitDay(), min=Math.round(db.pomos.filter(x=>x.date===d).reduce((s,x)=>s+(+x.min||0),0));
+  const open=db.todos.filter(x=>!x.done).sort(todoCmp).slice(0,5);
+  isH('isPTodo',`<li class="is-dim">今天已專注 ${fmtDur(min)}</li>`+open.map(x=>`<li><span class="grow is-ell">${isEsc(x.text)}</span><button data-is="pomo" data-id="${x.id}" class="is-mini${P.todoId===x.id?' on':''}" title="用番茄鐘做這項">${P.todoId===x.id?'🍅 進行中':'🍅'}</button></li>`).join(''));
 }
 function isFlash(msg){isMsg=msg; isMsgT=Date.now()+6000; renderIsland();}
 function isHabStep(it,dir){
@@ -345,6 +360,18 @@ $('island').addEventListener('click',e=>{
     case 'pomo': P.todoId=id; if(!P.running&&P.mode!=='focus') pSetMode('focus'); pSave(); if(!P.running) pStart(); break;
     case 'hb': {const it=db.hitems.find(x=>x.id===id); if(it) isHabStep(it,1); break;}
     case 'full': return setWinMode('normal');
+    case 'tab': return isGoTab(id);
+    case 'pmode': if(P.running) isFlash('先暫停番茄鐘再換模式'); else pSetMode(id); break;
+    case 'wadd': watAdd(+id); break;
+    case 'wsnz': WAT.snooze=Date.now()+15*6e4; watSave(); isFlash('⏰ 15 分鐘後再提醒你喝水'); break;
+    case 'astop': isAskCtl?.abort(); break;
+    case 'acopy': navigator.clipboard.writeText(isAns.a).then(()=>isFlash('📋 已複製答案'),()=>isFlash('沒辦法複製')); break;
+    case 'aclr': isAns={q:'',a:'',busy:false,err:''}; $('isAskText').focus(); break;
+    case 'scopy': {const it=SHELF.find(x=>x.id===id); if(it) shelfCopy(it); break;}
+    case 'spin': {const it=SHELF.find(x=>x.id===id); if(it){it.pin=!it.pin; shelfSave();} break;}
+    case 'sdel': SHELF=SHELF.filter(x=>x.id!==id); shelfSave(); break;
+    case 'zdel': CLK.zones=CLK.zones.filter(z=>z!==id); clkSave(); break;
+    case 'cdel': CLK.cds=CLK.cds.filter(c=>c.id!==id); clkSave(); break;
   }
   renderIsland();
 });
@@ -369,15 +396,18 @@ function isSetOpen(o){
   if(o===isOpen) return; isOpen=o; isLeave=0;
   renderIsland();
 }
-const isBusy=()=>document.activeElement===$('isAddText')&&$('isAddText').value||document.querySelector('.modal-bg:not(.hidden)');
+// 正在打字、Claude 正在回答、或有對話框時，滑鼠離開也不要收起來
+const isBusy=()=>{const a=document.activeElement; return a?.closest?.('#island')&&/INPUT|SELECT/.test(a.tagName)&&(a.value||a.tagName==='SELECT'||a.type!=='text')||isAns.busy||document.querySelector('.modal-bg:not(.hidden)');};
 async function isTick(){
   if(winMode!=='island'||!isCur) return;
   const c=await DESK.screen.getCursorScreenPoint().catch(()=>null); if(!c) return;
   const r=isCur, m=isOpen?10:6;
   const inside=c.x>=r.x-m&&c.x<=r.x+r.width+m&&c.y>=r.y-2&&c.y<=r.y+r.height+m;
   const onTop=c.y<=isRect.y+2&&Math.abs(c.x-isRect.cx)<=230;      // 碰到螢幕最上緣（中間這一段）
+  if(isMute){ if(!inside&&!onTop) isMute=false; return; }      // 按 Esc 收起來後，滑鼠要先離開才會再展開
   if(!isOpen){ if(inside||onTop) isSetOpen(true); return; }
-  if(inside||onTop||isBusy()){isLeave=0; return;}
+  if(inside&&isPin) isPin=false;                               // 用快捷鍵叫出來的：滑鼠進來過再離開才收
+  if(inside||onTop||isPin||isBusy()){isLeave=0; return;}
   if(!isLeave) isLeave=Date.now();
   else if(Date.now()-isLeave>450) isSetOpen(false);
 }
@@ -392,6 +422,212 @@ async function islandStart(){
   setInterval(isTick,120);
 }
 setInterval(()=>{if(winMode==='island') renderIsland();},500);
+
+/* --- 💧 喝水：在設定的時段內平均安排提醒，喝的量落後才提醒（每台裝置各自記） --- */
+const WAT=Object.assign({on:true,goal:2000,cup:250,from:'09:00',to:'21:00',day:'',ml:0,fired:[],snooze:0},jget('isWater')||{});
+const watSave=()=>ls('isWater',JSON.stringify(WAT));
+const hm2m=hm=>{const [h,m]=String(hm).split(':').map(Number); return (h||0)*60+(m||0);};
+const m2hm=m=>pad(Math.floor(m/60)%24)+':'+pad(Math.round(m)%60);
+function watDay(){const d=habitDay(); if(WAT.day!==d){Object.assign(WAT,{day:d,ml:0,fired:[],snooze:0}); watSave();}}
+function watSlots(){   // 第 i 次提醒的時間（從午夜起算的分鐘），平均分在「從～到」之間
+  const f=hm2m(WAT.from), t=Math.max(f+30,hm2m(WAT.to)), n=Math.max(1,Math.ceil(WAT.goal/Math.max(50,WAT.cup)));
+  return Array.from({length:n},(_,i)=>n>1?f+(t-f)*i/(n-1):f);
+}
+function watAdd(ml){watDay(); WAT.ml=Math.max(0,WAT.ml+ml); WAT.snooze=0; watSave(); if(ml>0&&WAT.ml>=WAT.goal&&WAT.ml-ml<WAT.goal) isFlash('💧 今天喝水目標達成 🎉'); renderIsland();}
+function watTick(){
+  if(!WAT.on) return; watDay();
+  const d=new Date(), now=d.getHours()*60+d.getMinutes();
+  watSlots().forEach((m,i)=>{
+    if(now<m||now-m>20||WAT.fired.includes(i)) return;
+    WAT.fired.push(i); watSave();
+    const want=Math.min(WAT.goal,Math.round(WAT.cup*(i+1)));
+    if(WAT.ml<want&&!(WAT.snooze>Date.now())) notify(`該喝水了，喝 ${WAT.cup} ml（今天 ${WAT.ml}／${WAT.goal} ml）`,'💧 喝水');
+  });
+  if(WAT.snooze>0&&Date.now()>=WAT.snooze){WAT.snooze=0; watSave(); notify(`該喝水了（今天 ${WAT.ml}／${WAT.goal} ml）`,'💧 喝水');}
+}
+function isRenderWater(){
+  watDay();
+  const a=document.activeElement; if(a?.closest?.('#isWater')&&/INPUT|SELECT/.test(a.tagName)) return;   // 正在改設定時不要重畫
+  const pct=Math.min(100,Math.round(WAT.ml/WAT.goal*100)), d=new Date(), now=d.getHours()*60+d.getMinutes();
+  const next=watSlots().find((m,i)=>m>now&&!WAT.fired.includes(i));
+  const snz=WAT.snooze>0?`　⏰ ${m2hm((WAT.snooze-new Date().setHours(0,0,0,0))/6e4)} 再提醒`:'';
+  isH('isWater',`<div class="is-row"><div class="is-big" style="color:#60a5fa">${WAT.ml}<span class="is-unit"> / ${WAT.goal} ml</span></div></div>
+    <div class="is-bar"><i style="width:${pct}%"></i></div>
+    <div class="is-dim is-note">${WAT.ml>=WAT.goal?'今天的目標達成了 🎉':WAT.on?(next!=null?`下一次提醒 ${m2hm(next)}`:'今天的提醒時段結束了'):'提醒已關閉'}${snz}</div>
+    <div class="is-chips">
+      <button data-is="wadd" data-id="${WAT.cup}" class="is-chip done">＋${WAT.cup} ml 一杯</button>
+      <button data-is="wadd" data-id="500" class="is-chip">＋500</button>
+      <button data-is="wadd" data-id="100" class="is-chip">＋100</button>
+      <button data-is="wadd" data-id="-${WAT.cup}" class="is-chip">↶ 少記一杯</button>
+      <button data-is="wsnz" class="is-chip">⏰ 15 分鐘後提醒</button>
+    </div>
+    <div class="is-h">設定</div>
+    <form class="is-set" id="isWSet">
+      <label><input type="checkbox" name="on"${WAT.on?' checked':''}> 提醒</label>
+      <label>目標 <input type="number" name="goal" min="500" step="100" value="${WAT.goal}"> ml</label>
+      <label>一杯 <input type="number" name="cup" min="50" step="50" value="${WAT.cup}"> ml</label>
+      <label><input type="time" name="from" value="${WAT.from}"> 到 <input type="time" name="to" value="${WAT.to}"></label>
+    </form>`);
+  $('isWSet').onchange=e=>{const f=e.currentTarget.elements;
+    Object.assign(WAT,{on:f.on.checked,goal:Math.max(500,+f.goal.value||2000),cup:Math.max(50,+f.cup.value||250),from:f.from.value||'09:00',to:f.to.value||'21:00'});
+    watSave(); document.activeElement.blur(); renderIsland();};
+}
+setInterval(watTick,30e3); setTimeout(watTick,8000);
+
+/* --- 💬 問答：算式結尾打 = 在本機算；其他問題問 Claude（會附上今天的待辦和行程） --- */
+let isAns={q:'',a:'',busy:false,err:''}, isAskCtl=null;
+function calc(src){   // 只接受數字和 + - * / % ^ ( )，自己解析，不用 eval
+  const s=src.replace(/[×xX]/g,'*').replace(/÷/g,'/').replace(/[,，\s]/g,''); let i=0;
+  const eat=c=>s[i]===c&&++i;
+  function num(){
+    if(eat('(')){const v=add(); if(!eat(')')) throw 0; return v;}
+    if(eat('-')) return -num(); if(eat('+')) return num();
+    const m=/^(\d+\.?\d*|\.\d+)(e[+-]?\d+)?/i.exec(s.slice(i)); if(!m) throw 0; i+=m[0].length;
+    let v=+m[0];
+    if(s[i]==='%'&&!/[\d.(]/.test(s[i+1]||'')){i++; v/=100;}   // 50% → 0.5；50%3 是取餘數
+    return v;
+  }
+  function pow(){const b=num(); return eat('^')?Math.pow(b,pow()):b;}
+  function mul(){let v=pow(); for(;;){if(eat('*')) v*=pow(); else if(eat('/')) v/=pow(); else if(eat('%')) v%=pow(); else return v;}}
+  function add(){let v=mul(); for(;;){if(eat('+')) v+=mul(); else if(eat('-')) v-=mul(); else return v;}}
+  const v=add(); if(i<s.length||!isFinite(v)) throw 0; return v;
+}
+function isAskCtx(){
+  const ds=todayStr(), d=new Date();
+  const todos=db.todos.filter(x=>!x.done).sort(todoCmp).slice(0,15).map(x=>`- ${x.text}${x.due?`（${x.due===ds?'今天':x.due}${x.dueTime?' '+x.dueTime:''}）`:''}`).join('\n')||'（沒有）';
+  const evs=eventsOn(ds).map(e=>`- ${e.start||'全天'} ${e.title}`).join('\n')||'（沒有）';
+  return `現在是 ${ds} ${pad(d.getHours())}:${pad(d.getMinutes())}（週${WD[d.getDay()]}）。\n使用者還沒完成的待辦：\n${todos}\n今天的行程：\n${evs}`;
+}
+async function isAsk(q){
+  q=q.trim(); if(!q) return;
+  if(/[=＝]\s*$/.test(q)){
+    try{const v=calc(q.replace(/[=＝]\s*$/,'')); isAns={q,a:String(+v.toPrecision(12)),busy:false,err:''};}
+    catch(e){isAns={q,a:'',busy:false,err:'看不懂這個算式，只能用數字和 + − × ÷ % ^ ( )'};}
+    return renderIsland();
+  }
+  if(!SAMPLE){isAns={q,a:'',busy:false,err:'這裡沒辦法使用 Claude'}; return renderIsland();}
+  isAskCtl?.abort(); const ctl=isAskCtl=new AbortController();
+  isAns={q,a:'',busy:true,err:''}; renderIsland();
+  const prompt=`你是螢幕上方動態島裡的小助手。用繁體中文（台灣用語）回答，簡短、純文字、不要用 Markdown。使用者要翻譯時，只輸出翻譯結果。需要時可以參考下面的資料。\n\n${isAskCtx()}\n\n使用者問：${q}`;
+  try{
+    const r=await SAMPLE(prompt,{modelTier:'quick',cache:false,signal:ctl.signal,onText:({text})=>{if(isAskCtl===ctl){isAns.a=text; renderIsland();}}});
+    if(isAskCtl===ctl) isAns.a=r.text;
+  }catch(e){if(isAskCtl===ctl) isAns.err=e?.code==='not_granted'?'你沒有允許這個 App 使用 Claude':e?.code==='rate_limited'?'用得太頻繁了，等一下再試':(e?.name==='AbortError'||e?.code==='aborted')?'已停止':(e?.message||String(e));}
+  if(isAskCtl===ctl){isAns.busy=false; isAskCtl=null; renderIsland();}
+}
+function isRenderAsk(){
+  const A=isAns;
+  isH('isAns',!A.q?`<div class="is-dim is-note">例如：「今天先做哪一項？」「翻譯成英文：明天見」「(120+80)*1.05 =」<br>在任何地方按 <b>Alt+Shift+Space</b> 都能直接叫出這裡，按 Esc 收起來。</div>`
+    :`<div class="is-q">${isEsc(A.q)}</div><div class="is-a">${A.err?`<span class="is-red">${isEsc(A.err)}</span>`:isEsc(A.a)||'<span class="is-dim">想一下…</span>'}</div>
+     <div class="is-chips">${A.busy?'<button data-is="astop" class="is-chip">■ 停止</button>':A.a?'<button data-is="acopy" class="is-chip">📋 複製答案</button>':''}${A.busy?'':'<button data-is="aclr" class="is-chip">清除</button>'}</div>`);
+}
+$('isAsk').onsubmit=e=>{e.preventDefault(); const q=$('isAskText').value; if(!q.trim()) return; $('isAskText').value=''; isAsk(q);};
+
+/* --- 📌 架子：在動態島裡按 Ctrl+V，或把文字、圖片拖到動態島上就存起來，點一下複製回剪貼簿 --- */
+let SHELF=jget('isShelf')||[];
+function shelfSave(){
+  for(;;){try{localStorage.setItem('isShelf',JSON.stringify(SHELF)); return;}catch(e){const i=SHELF.findLastIndex(x=>!x.pin); if(i<0) return; SHELF.splice(i,1); isFlash('架子滿了，最舊的被拿掉');}}
+}
+function shelfPut(item){
+  if(item.t==='text'&&!item.v.trim()) return;
+  SHELF=SHELF.filter(x=>!(x.t===item.t&&x.v===item.v)); SHELF.unshift({id:uid(),at:Date.now(),...item});
+  const pins=SHELF.filter(x=>x.pin); SHELF=[...pins,...SHELF.filter(x=>!x.pin).slice(0,Math.max(5,30-pins.length))];
+  shelfSave(); isFlash('📌 放到架子上了');
+  if(isOpen) isGoTab('shelf');
+}
+function shelfImg(file){
+  if(file.size>8e6) return isFlash('圖片太大了');
+  const img=new Image(), url=URL.createObjectURL(file);
+  img.onload=()=>{const k=Math.min(1,640/Math.max(img.width,img.height)), c=document.createElement('canvas');
+    c.width=Math.round(img.width*k); c.height=Math.round(img.height*k); c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+    URL.revokeObjectURL(url); shelfPut({t:'img',v:c.toDataURL('image/jpeg',.85)});};
+  img.onerror=()=>{URL.revokeObjectURL(url); isFlash('讀不到這張圖片');};
+  img.src=url;
+}
+function shelfTake(dt){
+  if(!dt) return false;
+  const files=[...(dt.files||[])].filter(f=>f.type.startsWith('image/'));
+  if(files.length){files.forEach(shelfImg); return true;}
+  const t=dt.getData('text/plain')||dt.getData('text/uri-list'); if(t){shelfPut({t:'text',v:t.slice(0,5000)}); return true;}
+  if(dt.files?.length){isFlash('架子只能放文字和圖片'); return true;}
+  return false;
+}
+document.addEventListener('paste',e=>{
+  if(winMode!=='island'||e.target.closest?.('input,textarea')) return;
+  if(shelfTake(e.clipboardData)) e.preventDefault();
+});
+$('island').addEventListener('dragover',e=>{e.preventDefault(); isPin=true; if(!isOpen) isSetOpen(true); if(isTab!=='shelf') isGoTab('shelf');});
+$('island').addEventListener('drop',e=>{e.preventDefault(); isPin=false; shelfTake(e.dataTransfer);});
+async function shelfCopy(it){
+  try{
+    if(it.t==='img'){
+      const png=await new Promise((ok,no)=>{const i=new Image(); i.onload=()=>{const c=document.createElement('canvas'); c.width=i.width; c.height=i.height; c.getContext('2d').drawImage(i,0,0); c.toBlob(ok,'image/png');}; i.onerror=no; i.src=it.v;});
+      await navigator.clipboard.write([new ClipboardItem({'image/png':png})]);
+    } else await navigator.clipboard.writeText(it.v);
+    isFlash('📋 已複製');
+  }catch(e){isFlash('沒辦法複製'+(it.t==='img'?'圖片':''));}
+}
+function isRenderShelf(){
+  isH('isShelf',`<div class="is-dim is-note">在動態島裡按 <b>Ctrl+V</b>，或把文字、圖片拖到動態島上，就會放到架子上。點一下就複製回去。</div>
+    <ul class="is-shelf">${SHELF.map(x=>`<li><button data-is="scopy" data-id="${x.id}" class="is-sitem" title="點一下複製">${x.t==='img'?`<img src="${isEsc(x.v)}" alt="">`:`<span class="is-ell2">${isEsc(x.v)}</span>`}</button>
+      <button data-is="spin" data-id="${x.id}" class="is-mini${x.pin?' on':''}" title="${x.pin?'取消釘選':'釘選，不會被擠掉'}">📍</button><button data-is="sdel" data-id="${x.id}" class="is-mini" title="拿掉">✕</button></li>`).join('')||'<li class="is-dim">架子是空的</li>'}</ul>`);
+}
+
+/* --- 🕐 時鐘：世界時鐘、月相、倒數日 --- */
+const CLK=Object.assign({zones:['Asia/Tokyo','Europe/London','America/New_York'],cds:[]},jget('isClock')||{});
+const clkSave=()=>ls('isClock',JSON.stringify(CLK));
+const ZONES={'Asia/Tokyo':'東京','Asia/Seoul':'首爾','Asia/Shanghai':'上海','Asia/Hong_Kong':'香港','Asia/Singapore':'新加坡','Asia/Bangkok':'曼谷','Asia/Kolkata':'新德里','Asia/Dubai':'杜拜','Europe/London':'倫敦','Europe/Paris':'巴黎','Europe/Berlin':'柏林','Europe/Moscow':'莫斯科','America/New_York':'紐約','America/Chicago':'芝加哥','America/Los_Angeles':'洛杉磯','America/Vancouver':'溫哥華','America/Sao_Paulo':'聖保羅','Australia/Sydney':'雪梨','Pacific/Auckland':'奧克蘭','Pacific/Honolulu':'檀香山','UTC':'UTC'};
+function moon(d=new Date()){   // 月齡：以 2000-01-06 18:14 UTC 的新月為基準
+  const L=29.530589, age=((d.getTime()/864e5-10962.76)%L+L)%L;
+  const icons=['🌑','🌒','🌓','🌔','🌕','🌖','🌗','🌘'], names=['新月','眉月','上弦月','盈凸月','滿月','虧凸月','下弦月','殘月'];
+  const k=Math.round(age/L*8)%8, lit=Math.round((1-Math.cos(age/L*2*Math.PI))/2*100);
+  return {icon:icons[k],name:names[k],age:age.toFixed(1),lit,toFull:Math.round(((L/2-age)+L)%L)};
+}
+function zoneTime(z){
+  const now=new Date(), wall=tz=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:tz,hourCycle:'h23',year:'numeric',month:'numeric',day:'numeric',hour:'numeric',minute:'numeric'}).formatToParts(now).map(x=>[x.type,x.value])); return Date.UTC(p.year,p.month-1,p.day,p.hour,p.minute);};
+  const there=wall(z), here=wall(undefined), diff=Math.round((there-here)/36e5*2)/2, t=new Date(there);
+  const dd=Math.round((new Date(there).setUTCHours(0,0,0,0)-new Date(here).setUTCHours(0,0,0,0))/864e5);
+  return {hm:pad(t.getUTCHours())+':'+pad(t.getUTCMinutes()),diff:diff===0?'同時區':`${diff>0?'+':''}${diff} 小時`,day:dd>0?'明天':dd<0?'昨天':''};
+}
+function isRenderClock(){
+  const a=document.activeElement; if(a?.closest?.('#isClock')&&/INPUT|SELECT/.test(a.tagName)) return;
+  const m=moon(), ds=todayStr(), cds=[...CLK.cds].sort((x,y)=>x.date.localeCompare(y.date));
+  isH('isClock',`<div class="is-clocks">${CLK.zones.map(z=>{const t=zoneTime(z); return `<div class="is-zone"><button data-is="zdel" data-id="${isEsc(z)}" class="is-mini is-x" title="拿掉">✕</button><div class="is-dim">${isEsc(ZONES[z]||z)}</div><b>${t.hm}</b><div class="is-dim">${t.day} ${t.diff}</div></div>`;}).join('')}</div>
+    <form class="is-set" id="isZAdd"><select name="z"><option value="">＋ 加一個城市</option>${Object.entries(ZONES).filter(([z])=>!CLK.zones.includes(z)).map(([z,n])=>`<option value="${z}">${n}</option>`).join('')}</select></form>
+    <div class="is-ev">${m.icon} <b>${m.name}</b>　月齡 ${m.age} 天・亮 ${m.lit}%${m.toFull?`・${m.toFull} 天後滿月`:''}</div>
+    <div class="is-h">⏳ 倒數</div>
+    <ul class="is-list">${cds.map(c=>{const n=Math.round((new Date(c.date+'T00:00')-new Date(ds+'T00:00'))/864e5); return `<li><span class="grow is-ell">${isEsc(c.name)} <span class="is-dim">${c.date.slice(5).replace('-','/')}</span></span><b>${n>0?`還有 ${n} 天`:n===0?'就是今天 🎉':`過了 ${-n} 天`}</b><button data-is="cdel" data-id="${c.id}" class="is-mini" title="刪掉">✕</button></li>`;}).join('')||'<li class="is-dim">還沒有倒數的日子</li>'}</ul>
+    <form class="is-set" id="isCdAdd"><input name="n" placeholder="名稱，例如：旅行" autocomplete="off"><input type="date" name="d" min="${ds}"><button class="is-chip">加入</button></form>`);
+  $('isZAdd').onchange=e=>{const z=e.target.value; if(z){CLK.zones.push(z); clkSave(); document.activeElement.blur(); renderIsland();}};
+  $('isCdAdd').onsubmit=e=>{e.preventDefault(); const f=e.currentTarget.elements, n=f.n.value.trim(), d=f.d.value;
+    if(!n||!d) return isFlash('名稱和日期都要填'); CLK.cds.push({id:uid(),name:n,date:d}); clkSave(); document.activeElement.blur(); renderIsland();};
+}
+
+/* --- 🔋 電池提示：快沒電、電量很低、充飽了 --- */
+let batWarn=null;
+function batCheck(){
+  if(!BAT||!inApp()||(BAT.charging&&BAT.level>=1&&BAT.chargingTime===0&&batWarn===null)) return;   // 桌機沒有電池
+  const p=Math.round(BAT.level*100), k=BAT.charging?(p>=100?'full':''):(p<=10?'crit':p<=20?'low':'');
+  if(k===batWarn) return; const first=batWarn===null; batWarn=k;
+  if(first&&k==='full') return;
+  if(k==='low') notify(`電量剩 ${p}%，該插電了`,'🔋 電池');
+  if(k==='crit') notify(`電量只剩 ${p}%，快插電！`,'🪫 電池');
+  if(k==='full') notify('充飽了，可以拔掉充電線','🔌 電池');
+}
+navigator.getBattery?.().then(b=>{b.addEventListener('levelchange',batCheck); b.addEventListener('chargingchange',batCheck); setTimeout(batCheck,3000);}).catch(()=>{});
+
+/* --- 快捷鍵：Alt+Shift+Space 在任何地方叫出問答；Esc 收起來 --- */
+let isPin=false, isMute=false;
+async function setupIslandKeys(){
+  if(winMode!=='island'||DPERM.shortcuts!=='granted') return;
+  try{await DESK.globalShortcut.register('Alt+Shift+Space',async()=>{
+    await DESK.window.show().catch(()=>{}); isMute=false; isPin=true; isSetOpen(true); isGoTab('ask'); window.focus(); $('isAskText').focus();
+  });}catch(e){}
+}
+document.addEventListener('keydown',e=>{
+  if(winMode!=='island'||e.key!=='Escape'||document.querySelector('.modal-bg:not(.hidden)')) return;
+  document.activeElement?.blur?.(); isPin=false; isMute=true; isSetOpen(false);
+});
 
 /* ===== 4. 提醒 ===== */
 const REM_DEF={ev:true,evLead:10,todo:true,todoLead:60,supp:true,daily:true,dailyT:'21:30',move:false,moveEvery:60,moveFrom:'09:00',moveTo:'22:00'};
