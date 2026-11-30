@@ -5,10 +5,19 @@
   <button class="btn" id="permAsk">允許</button><button class="ghost" id="permLater">之後再說</button>
 </div>
 
-<!-- 迷你浮動計時器 -->
-<div id="miniPomo">
-  <div class="mp-drag"><span class="mp-time" id="mpTime">25:00</span><span class="mp-label" id="mpLabel"></span></div>
-  <div class="mp-btns"><button id="mpGo" title="開始">▶</button><button id="mpFull" title="回到完整視窗">⤢</button></div>
+<!-- 動態島（App 的動態島模式才看得到） -->
+<div id="island">
+  <div class="is-pill" id="isPill"></div>
+  <div class="is-body" id="isBody">
+    <div class="is-row" id="isPomo"></div>
+    <div class="is-ev" id="isEv"></div>
+    <div class="is-h">✅ 今天的待辦</div>
+    <ul class="is-list" id="isTodo"></ul>
+    <form class="is-add" id="isAdd"><input id="isAddText" placeholder="＋ 新增今天的待辦，按 Enter" autocomplete="off"></form>
+    <div class="is-h">🏃 習慣 <span class="is-dim">按一下 +1，右鍵 −1</span></div>
+    <div class="is-chips" id="isHab"></div>
+    <div class="is-foot"><button data-is="full" class="is-link">⤢ 打開完整的生活手帳</button></div>
+  </div>
 </div>
 
 <!-- 確認／提示 -->

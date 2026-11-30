@@ -1,7 +1,7 @@
 /* ---------- Claude App 版的額外功能（最後載入） ----------
    1. 飲食 AI 分析：直接用 Claude，不用 API 金鑰
    2. 匯出備份：用 Claude 的下載功能
-   3. 安裝成電腦 App；在 App 裡：系統通知、工作列圖示、全域快捷鍵、迷你浮動計時器
+   3. 安裝成電腦 App；在 App 裡：系統通知、工作列圖示、全域快捷鍵、動態島
    4. 提醒：待辦截止、保健品、今日任務、喝水伸展
    5. 🤖 每週回顧：Claude 依照這週的紀錄寫回顧和建議 */
 
@@ -171,29 +171,35 @@ function drawIcon(size=256,mono=false){
   x.fillStyle='#16a34a'; x.beginPath(); x.ellipse(180*s,160*s,12*s,6*s,0,0,Math.PI*2); x.fill();
   return c.toDataURL('image/png');
 }
-// 視窗樣式：一般模式／迷你浮動計時器。setOptions 換樣式會重新載入頁面，所以每次載入都送同一組
-const WIN={normal:{width:1280,height:860,minWidth:420,minHeight:520},mini:{frame:false,alwaysOnTop:true,width:300,height:132,resizable:false,minimizable:false,maximizable:false,fullscreenable:false}};
-let winMode=ls('winMode')==='mini'?'mini':'normal';
+// 視窗樣式：一般模式／動態島。setOptions 換樣式會重新載入頁面，所以每次載入都送同一組
+// 動態島：一個透明、沒有邊框、永遠在最上層的視窗，放在螢幕上方正中間。
+// 平常只看得到中間的小膠囊，其他透明的地方滑鼠會直接穿過去，點得到後面的視窗。
+const ISL={w:460,h:560};
+const WIN={normal:{width:1280,height:860,minWidth:420,minHeight:520},
+  island:{frame:false,transparent:true,alwaysOnTop:true,dragHeight:0,movable:false,resizable:false,minimizable:false,maximizable:false,fullscreenable:false,hasShadow:false,width:ISL.w,height:ISL.h}};
+if(ls('winMode')==='mini') ls('winMode','island');          // 舊的迷你模式直接換成動態島
+let winMode=ls('winMode')==='island'?'island':'normal';
 async function applyWindow(){
   // 保險：10 秒內重新載入超過 3 次就不再改視窗，避免一直重新整理
   const k='winLoads', now=Date.now(), arr=(jget(k)||[]).filter(t=>now-t<10e3); arr.push(now); ls(k,JSON.stringify(arr));
-  if(arr.length>3) return;
+  if(arr.length>3) return true;
   try{
+    // 大小會被 setBounds 改掉，所以不拿來比，只比樣式
     const cur=await DESK.window.getOptions().catch(()=>null), want=WIN[winMode];
-    if(cur&&Object.keys(want).every(key=>cur.applied?.[key]===want[key])) return;
-    await DESK.window.setOptions(want);
+    if(cur&&Object.keys(want).filter(key=>key!=='width'&&key!=='height').every(key=>cur.applied?.[key]===want[key])) return true;
+    const r=await DESK.window.setOptions(want); return !r.reloading;
   }catch(e){
-    if(winMode==='mini'){winMode='normal'; ls('winMode',null); document.documentElement.classList.remove('mini-mode'); toast('迷你模式需要「浮在其他視窗上」的權限');}
+    if(winMode==='island'){winMode='normal'; ls('winMode',null); document.documentElement.classList.remove('island-mode'); toast('動態島需要「浮在其他視窗上」的權限');}
   }
 }
 async function setWinMode(m){
   if(!inApp()||m===winMode) return;
-  if(m==='mini'){
+  if(m==='island'){
     const st=await DESK.permissions.state('overlay').catch(()=>'unavailable');
     if(st==='prompt'){const r=await DESK.permissions.request(['overlay']).catch(()=>({})); if(r.overlay!=='granted') return toast('沒有允許浮動視窗');}
-    else if(st!=='granted') return alert('迷你模式需要「浮在其他視窗上」的權限，可以在 App 的「權限」裡打開。');
+    else if(st!=='granted') return alert('動態島需要「浮在其他視窗上」的權限，可以在 App 的「權限」裡打開。');
   }
-  winMode=m; ls('winMode',m==='mini'?'mini':null); ls('winLoads',null);
+  winMode=m; ls('winMode',m==='island'?'island':null); ls('winLoads',null);
   try{const r=await DESK.window.setOptions(WIN[m]); if(!r.reloading) location.reload();}catch(e){winMode='normal'; ls('winMode',null); alert('沒辦法切換視窗：'+e.message);}
 }
 // 工作列（Windows 右下角）／選單列（Mac 右上角）圖示
@@ -213,8 +219,8 @@ async function updateTray(force){
         {label:run?'⏸ 暫停番茄鐘':st?'▶ 繼續番茄鐘':'▶ 開始專注',click:()=>{pStart();}},
         ...(P.mode==='focus'&&st?[{label:'■ 結束並記錄',click:()=>$('pFinish').click()}]:[]),
         {type:'separator'},
-        {label:winMode==='mini'?'⤢ 回到完整視窗':'🪟 迷你浮動計時器',click:()=>setWinMode(winMode==='mini'?'normal':'mini')},
-        {label:'📒 打開生活手帳',click:()=>{DESK.window.show(); if(winMode==='mini') setWinMode('normal');}},
+        {label:winMode==='island'?'⤢ 回到完整視窗':'🏝 動態島',click:()=>setWinMode(winMode==='island'?'normal':'island')},
+        {label:'📒 打開生活手帳',click:()=>{DESK.window.show(); if(winMode==='island') setWinMode('normal');}},
       ]});
     trayOn=true;
   }catch(e){trayOn=false;}
@@ -227,7 +233,7 @@ async function setupShortcut(){
 async function refreshPerms(){DPERM=await DESK.permissions.state().catch(()=>({}))||{}; renderPermBar();}
 function renderPermBar(){
   const need=['notifications','menu-bar','shortcuts'].filter(p=>DPERM[p]==='prompt');
-  $('permBar').classList.toggle('hidden',!inApp()||!need.length||winMode==='mini');
+  $('permBar').classList.toggle('hidden',!inApp()||!need.length||winMode==='island');
 }
 $('permAsk').onclick=async()=>{
   try{DPERM=await DESK.permissions.request(['notifications','menu-bar','shortcuts']);}catch(e){}
@@ -238,6 +244,7 @@ $('permLater').onclick=()=>$('permBar').classList.add('hidden');
 // 番茄鐘時間到 → 系統通知（原本的 notify 只在瀏覽器分頁有用）
 // （函式宣告會被提前，所以不能先存原本的 notify 再呼叫，這裡直接重寫）
 function notify(msg,title='🍅 番茄鐘'){
+  if(winMode==='island') isFlash(`${title}　${msg}`);
   if(canNotify()) return DESK.notification.show({body:`${title}　${msg}`.slice(0,300)}).catch(()=>toast(msg));
   try{if('Notification' in window&&Notification.permission==='granted') new Notification(title,{body:msg});}catch(e){}
   if(!document.hidden) toast(`${title}　${msg}`);
@@ -253,30 +260,132 @@ function notify(msg,title='🍅 番茄鐘'){
   }
   document.documentElement.classList.add('in-desktop');
   OS=await DESK.os.platform().catch(()=>'');
-  if(winMode==='mini'){document.documentElement.classList.add('mini-mode'); renderMiniPomo();}
+  if(winMode==='island'){document.documentElement.classList.add('island-mode'); renderIsland();}
   DESK.app.dock.setIcon(drawIcon()).catch(()=>{});
-  await applyWindow();
+  const ok=await applyWindow();
+  if(winMode==='island'&&ok) islandStart();
   $('miniBtn').classList.remove('hidden');
   await refreshPerms();
   updateTray(true); setupShortcut();
   setInterval(()=>updateTray(),5000);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden) refreshPerms();});
 })();
-$('miniBtn').onclick=()=>setWinMode('mini');
+$('miniBtn').onclick=()=>setWinMode('island');
 
-/* 迷你浮動計時器（只在安裝好的 App 視窗裡） */
-function renderMiniPomo(){
-  if(winMode!=='mini'||!inApp()) return;
-  const t=db.todos.find(x=>x.id===P.todoId), st=pStarted();
-  $('mpTime').textContent=fmtClock(pShown());
-  $('mpTime').style.color=P.mode==='focus'?'#e5484d':'#16a34a';
-  $('mpLabel').textContent=(isUp()?'正計時':PLABEL[P.mode])+(P.running?'':st?'（暫停）':'')+(t&&P.mode==='focus'?' · '+t.text:'');
-  $('mpGo').textContent=P.running?'⏸':'▶';
-  $('mpGo').title=P.running?'暫停':'開始';
+/* 動態島（只在安裝好的 App 視窗裡）
+   收起來：螢幕上方中間一個黑色小膠囊，顯示番茄鐘、快到的行程或今天的習慣進度
+   滑鼠移到膠囊上（或螢幕最上緣的這一段）就展開：番茄鐘、行程、今天的待辦、習慣 +1、快速新增待辦
+   滑鼠離開就縮回去。視窗大小固定，收起來時讓滑鼠穿過透明的地方 */
+let isOpen=false, isRect=null, isLeave=0, isMsg='', isMsgT=0, isPass=null, isResize=false;
+const isEsc=t=>esc(String(t??''));
+function isHabits(){
+  const d=habitDay(); hIdx=new Map(db.hdone.map(r=>[r.id,r]));
+  return db.hitems.filter(it=>started(it,d)&&shows(it,d)).map(it=>({it,v:periodVal(d,it),T:tgt(it)}))
+    .sort((a,b)=>(a.v>=a.T)-(b.v>=b.T)||(a.it.order||0)-(b.it.order||0));
 }
-$('mpGo').onclick=()=>{pStart(); renderMiniPomo();};
-$('mpFull').onclick=()=>setWinMode('normal');
-setInterval(renderMiniPomo,500); renderMiniPomo();
+function isNextEv(){
+  const ds=todayStr(), now=Date.now();
+  return eventsOn(ds).filter(ev=>ev.start).map(ev=>({ev,t:ev.sMs??new Date(`${ds}T${ev.start}:00`).getTime()}))
+    .find(x=>x.t+30*6e4>now)||null;
+}
+function isPill(){
+  if(isMsg&&Date.now()<isMsgT) return `<span class="is-txt">${isEsc(isMsg)}</span>`;
+  const st=pStarted(), ne=isNextEv(), hs=isHabits(), hd=hs.filter(x=>x.v>=x.T).length;
+  const ring=hs.length?`<span class="is-ring" style="--p:${Math.round(hd/hs.length*100)}">${hd}/${hs.length}</span>`:'';
+  if(st) return `<span class="is-dot" style="background:${P.mode==='focus'?'#ff5a5f':'#34d399'}"></span><b class="is-num">${fmtClock(pShown())}</b>${P.running?'':'<span class="is-dim">⏸</span>'}<span class="is-txt is-dim">${isEsc(P.mode==='focus'?pTaskTitle(P.todoId)||'專注中':PLABEL[P.mode])}</span>${ring}`;
+  if(ne&&ne.t-Date.now()<60*6e4) return `<span>📅</span><b class="is-num">${isEsc(ne.ev.start)}</b><span class="is-txt">${isEsc(ne.ev.title)}</span>${ring}`;
+  return `<span>📒</span><span class="is-txt is-dim">${todayStr().slice(5).replace('-','/')}</span>${ring}`;
+}
+function renderIsland(){
+  if(winMode!=='island') return;
+  const box=$('island'); if(!box) return;
+  box.classList.toggle('open',isOpen);
+  $('isPill').innerHTML=isPill();
+  if(!isOpen) return;
+  const st=pStarted(), focus=P.mode==='focus';
+  $('isPomo').innerHTML=`<div class="is-big" style="color:${focus?'#ff7a7f':'#34d399'}">${fmtClock(pShown())}</div>
+    <div class="grow is-sub">${isUp()?'正計時':PLABEL[P.mode]}${P.running?' 中':st?'（暫停）':''}<div class="is-dim is-ell">${isEsc(focus?(pTaskTitle(P.todoId)||'不指定工作'):'休息一下，喝口水')}</div></div>
+    <button data-is="go" class="is-btn is-pri" title="${P.running?'暫停':'開始'}">${P.running?'⏸':'▶'}</button>
+    ${focus&&st?'<button data-is="fin" class="is-btn" title="結束並記錄">■</button>':''}`;
+  const ne=isNextEv();
+  $('isEv').innerHTML=ne?`📅 <b>${isEsc(ne.ev.start)}</b> ${isEsc(ne.ev.title)}`:'<span class="is-dim">📅 今天接下來沒有行程</span>';
+  const ds=todayStr(), open=db.todos.filter(x=>!x.done).sort(todoCmp);
+  const list=[...open.filter(x=>x.due&&x.due<=ds),...open.filter(x=>!(x.due&&x.due<=ds))].slice(0,4);
+  $('isTodo').innerHTML=list.map(x=>`<li><button data-is="tg" data-id="${x.id}" class="is-chk" title="完成"></button><span class="grow is-ell">${isEsc(x.text)}</span>${x.due&&x.due<ds?'<span class="is-red">逾期</span>':x.due===ds?`<span class="is-dim">${x.dueTime||'今天'}</span>`:''}<button data-is="pomo" data-id="${x.id}" class="is-mini" title="用番茄鐘做這項">🍅</button></li>`).join('')||'<li class="is-dim">待辦都做完了 🎉</li>';
+  $('isHab').innerHTML=isHabits().slice(0,8).map(({it,v,T})=>`<button data-is="hb" data-id="${it.id}" class="is-chip${v>=T?' done':''}" title="按一下 +${+it.step||1}，右鍵 −1">${isEsc(it.name)} <b>${v>=T&&T===1?'✓':`${v}/${T}`}</b></button>`).join('')||'<span class="is-dim">今天沒有習慣</span>';
+}
+function isFlash(msg){isMsg=msg; isMsgT=Date.now()+6000; renderIsland();}
+function isHabStep(it,dir){
+  const d=habitDay(), T=tgt(it), cur=getVal(d,it), step=+it.step||1;
+  if(T===1&&!isPer(it)) setVal(d,it,dir>0&&!cur?1:0);
+  else if(dir<0) setVal(d,it,Math.max(0,cur-step));
+  else if(periodVal(d,it)>=T) return isFlash(`${it.name} 已經達成了 🎉`);
+  else setVal(d,it,isPer(it)?cur+step:Math.min(T,cur+step));
+  renderIsland();
+}
+$('island').addEventListener('click',e=>{
+  const b=e.target.closest('[data-is]'); if(!b) return;
+  const id=b.dataset.id;
+  switch(b.dataset.is){
+    case 'go': pStart(); break;
+    case 'fin': $('pFinish').click(); break;
+    case 'tg': toggleTodo(id); isFlash('✅ 完成一項待辦'); break;
+    case 'pomo': P.todoId=id; if(!P.running&&P.mode!=='focus') pSetMode('focus'); pSave(); if(!P.running) pStart(); break;
+    case 'hb': {const it=db.hitems.find(x=>x.id===id); if(it) isHabStep(it,1); break;}
+    case 'full': return setWinMode('normal');
+  }
+  renderIsland();
+});
+$('island').addEventListener('contextmenu',e=>{
+  const b=e.target.closest('[data-is="hb"]'); if(!b) return; e.preventDefault();
+  const it=db.hitems.find(x=>x.id===b.dataset.id); if(it) isHabStep(it,-1);
+});
+$('isAdd').onsubmit=e=>{e.preventDefault();
+  const text=$('isAddText').value.trim(); if(!text) return;
+  db.todos.push({id:uid(),text,due:todayStr(),dueTime:'',pri:2,done:false,created:Date.now()});
+  $('isAddText').value=''; save(); isFlash('➕ 加到今天的待辦'); };
+// 收起來時讓滑鼠穿過透明的地方；不支援的話改成把視窗縮成膠囊大小
+async function isPassThrough(on){
+  if(isPass===on) return; isPass=on;
+  if(!isResize){
+    try{await DESK.window.setIgnoreMouseEvents(on,on?{forward:true}:undefined); return;}catch(e){isResize=true;}
+  }
+  if(!isRect) return;
+  const pw=Math.min(ISL.w,$('isPill').offsetWidth+8), ph=$('isPill').offsetHeight+6;
+  DESK.window.setBounds(on?{x:Math.round(isRect.x+(ISL.w-pw)/2),y:isRect.y,width:pw,height:ph}:{x:isRect.x,y:isRect.y,width:ISL.w,height:ISL.h}).catch(()=>{});
+}
+function isSetOpen(o){
+  if(o===isOpen) return; isOpen=o; isLeave=0;
+  if(o) isPassThrough(false);
+  renderIsland();
+  if(!o) setTimeout(()=>{if(!isOpen) isPassThrough(true);},220);
+}
+const isBusy=()=>document.activeElement===$('isAddText')&&$('isAddText').value||document.querySelector('.modal-bg:not(.hidden)');
+async function isTick(){
+  if(winMode!=='island'||!isRect) return;
+  const c=await DESK.screen.getCursorScreenPoint().catch(()=>null); if(!c) return;
+  const x=c.x-isRect.x, y=c.y-isRect.y, inWinX=x>=0&&x<ISL.w;
+  const pill=$('isPill').getBoundingClientRect(), panel=$('isBody').getBoundingClientRect();
+  const onPill=x>=pill.left-6&&x<=pill.right+6&&y>=-2&&y<=pill.bottom+6;
+  const onTop=inWinX&&y>=-2&&y<=3;                       // 碰到螢幕最上緣（這一段）
+  if(!isOpen){ if(onPill||onTop) isSetOpen(true); return; }
+  const inside=inWinX&&y>=-2&&y<=Math.max(pill.bottom,panel.bottom)+10;
+  if(inside||isBusy()){isLeave=0; return;}
+  if(!isLeave) isLeave=Date.now();
+  else if(Date.now()-isLeave>450) isSetOpen(false);
+}
+async function islandStart(){
+  try{
+    const ds=await DESK.screen.getAllDisplays(), c=await DESK.screen.getCursorScreenPoint().catch(()=>({x:0,y:0}));
+    const inD=d=>c.x>=d.bounds.x&&c.x<d.bounds.x+d.bounds.width&&c.y>=d.bounds.y&&c.y<d.bounds.y+d.bounds.height;
+    const d=ds.find(inD)||ds.find(d=>d.bounds.x===0&&d.bounds.y===0)||ds[0];
+    isRect={x:Math.round(d.workArea.x+(d.workArea.width-ISL.w)/2),y:d.workArea.y};
+    await DESK.window.setBounds({...isRect,width:ISL.w,height:ISL.h});
+  }catch(e){isRect=null; return;}
+  renderIsland(); await isPassThrough(true);
+  setInterval(isTick,120);
+}
+setInterval(()=>{if(winMode==='island') renderIsland();},500);
 
 /* ===== 4. 提醒 ===== */
 const REM_DEF={ev:true,evLead:10,todo:true,todoLead:60,supp:true,daily:true,dailyT:'21:30',move:false,moveEvery:60,moveFrom:'09:00',moveTo:'22:00'};
