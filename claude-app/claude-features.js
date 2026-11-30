@@ -176,7 +176,7 @@ function drawIcon(size=256,mono=false){
 // 平常只看得到中間的小膠囊，其他透明的地方滑鼠會直接穿過去，點得到後面的視窗。
 const ISL={w:460,h:560};
 const WIN={normal:{width:1280,height:860,minWidth:420,minHeight:520},
-  island:{frame:false,transparent:true,alwaysOnTop:true,dragHeight:0,movable:false,resizable:false,minimizable:false,maximizable:false,fullscreenable:false,hasShadow:false,width:ISL.w,height:ISL.h}};
+  island:{frame:false,transparent:true,alwaysOnTop:true,dragHeight:0,movable:false,resizable:false,minimizable:false,maximizable:false,fullscreenable:false,hasShadow:false,roundedCorners:false,width:ISL.w,height:ISL.h}};
 if(ls('winMode')==='mini') ls('winMode','island');          // 舊的迷你模式直接換成動態島
 let winMode=ls('winMode')==='island'?'island':'normal';
 async function applyWindow(){
@@ -276,7 +276,13 @@ $('miniBtn').onclick=()=>setWinMode('island');
    收起來：螢幕上方中間一個黑色小膠囊，顯示番茄鐘、快到的行程或今天的習慣進度
    滑鼠移到膠囊上（或螢幕最上緣的這一段）就展開：番茄鐘、行程、今天的待辦、習慣 +1、快速新增待辦
    滑鼠離開就縮回去。視窗大小固定，收起來時讓滑鼠穿過透明的地方 */
-let isOpen=false, isRect=null, isLeave=0, isMsg='', isMsgT=0, isPass=null, isResize=false;
+let isOpen=false, isRect=null, isCur=null, isLeave=0, isMsg='', isMsgT=0, BAT=null;
+navigator.getBattery?.().then(b=>{BAT=b;}).catch(()=>{});
+function isBat(){   // 桌機沒有電池時瀏覽器會回報「充電中 100%」，這種就不顯示
+  if(!BAT||(BAT.charging&&BAT.level>=1&&BAT.chargingTime===0)) return '';
+  const p=Math.round(BAT.level*100);
+  return `<span class="is-bat${!BAT.charging&&p<=20?' low':''}">${BAT.charging?'⚡':'🔋'}${p}%</span>`;
+}
 const isEsc=t=>esc(String(t??''));
 function isHabits(){
   const d=habitDay(); hIdx=new Map(db.hdone.map(r=>[r.id,r]));
@@ -289,19 +295,25 @@ function isNextEv(){
     .find(x=>x.t+30*6e4>now)||null;
 }
 function isPill(){
-  if(isMsg&&Date.now()<isMsgT) return `<span class="is-txt">${isEsc(isMsg)}</span>`;
+  const d=new Date(), clock=`<b class="is-clock">${pad(d.getHours())}:${pad(d.getMinutes())}</b>`;
   const st=pStarted(), ne=isNextEv(), hs=isHabits(), hd=hs.filter(x=>x.v>=x.T).length;
   const ring=hs.length?`<span class="is-ring" style="--p:${Math.round(hd/hs.length*100)}">${hd}/${hs.length}</span>`:'';
-  if(st) return `<span class="is-dot" style="background:${P.mode==='focus'?'#ff5a5f':'#34d399'}"></span><b class="is-num">${fmtClock(pShown())}</b>${P.running?'':'<span class="is-dim">⏸</span>'}<span class="is-txt is-dim">${isEsc(P.mode==='focus'?pTaskTitle(P.todoId)||'專注中':PLABEL[P.mode])}</span>${ring}`;
-  if(ne&&ne.t-Date.now()<60*6e4) return `<span>📅</span><b class="is-num">${isEsc(ne.ev.start)}</b><span class="is-txt">${isEsc(ne.ev.title)}</span>${ring}`;
-  return `<span>📒</span><span class="is-txt is-dim">${todayStr().slice(5).replace('-','/')}</span>${ring}`;
+  let mid;
+  if(isMsg&&Date.now()<isMsgT) mid=`<span class="is-txt">${isEsc(isMsg)}</span>`;
+  else if(st) mid=`<span class="is-dot" style="background:${P.mode==='focus'?'#ff5a5f':'#34d399'}"></span><b class="is-num">${fmtClock(pShown())}</b>${P.running?'':'<span class="is-dim">⏸</span>'}<span class="is-txt is-dim">${isEsc(P.mode==='focus'?pTaskTitle(P.todoId)||'專注中':PLABEL[P.mode])}</span>`;
+  else if(ne&&ne.t-Date.now()<60*6e4) mid=`<span>📅</span><b class="is-num">${isEsc(ne.ev.start)}</b><span class="is-txt">${isEsc(ne.ev.title)}</span>`;
+  else mid=`<span class="is-txt is-dim">${d.getMonth()+1}/${d.getDate()}（${WD[d.getDay()]}）</span>`;
+  return clock+mid+ring+isBat();
 }
 function renderIsland(){
   if(winMode!=='island') return;
   const box=$('island'); if(!box) return;
   box.classList.toggle('open',isOpen);
   $('isPill').innerHTML=isPill();
-  if(!isOpen) return;
+  if(isOpen) renderIslandBody();
+  isFit();
+}
+function renderIslandBody(){
   const st=pStarted(), focus=P.mode==='focus';
   $('isPomo').innerHTML=`<div class="is-big" style="color:${focus?'#ff7a7f':'#34d399'}">${fmtClock(pShown())}</div>
     <div class="grow is-sub">${isUp()?'正計時':PLABEL[P.mode]}${P.running?' 中':st?'（暫停）':''}<div class="is-dim is-ell">${isEsc(focus?(pTaskTitle(P.todoId)||'不指定工作'):'休息一下，喝口水')}</div></div>
@@ -344,33 +356,28 @@ $('isAdd').onsubmit=e=>{e.preventDefault();
   const text=$('isAddText').value.trim(); if(!text) return;
   db.todos.push({id:uid(),text,due:todayStr(),dueTime:'',pri:2,done:false,created:Date.now()});
   $('isAddText').value=''; save(); isFlash('➕ 加到今天的待辦'); };
-// 收起來時讓滑鼠穿過透明的地方；不支援的話改成把視窗縮成膠囊大小
-async function isPassThrough(on){
-  if(isPass===on) return; isPass=on;
-  if(!isResize){
-    try{await DESK.window.setIgnoreMouseEvents(on,on?{forward:true}:undefined); return;}catch(e){isResize=true;}
-  }
+// 視窗大小永遠剛好等於看得到的東西：收起來是膠囊，展開是面板，其他地方不擋滑鼠也不遮後面的視窗
+function isFit(){
   if(!isRect) return;
-  const pw=Math.min(ISL.w,$('isPill').offsetWidth+8), ph=$('isPill').offsetHeight+6;
-  DESK.window.setBounds(on?{x:Math.round(isRect.x+(ISL.w-pw)/2),y:isRect.y,width:pw,height:ph}:{x:isRect.x,y:isRect.y,width:ISL.w,height:ISL.h}).catch(()=>{});
+  const pill=$('isPill'), w=isOpen?440:Math.ceil(pill.offsetWidth);
+  const h=Math.ceil(pill.offsetHeight+(isOpen?$('isBody').offsetHeight:0));
+  const b={x:Math.round(isRect.cx-w/2),y:isRect.y,width:w,height:h};
+  if(isCur&&['x','y','width','height'].every(k=>isCur[k]===b[k])) return;
+  isCur=b; DESK.window.setBounds(b).catch(()=>{});
 }
 function isSetOpen(o){
   if(o===isOpen) return; isOpen=o; isLeave=0;
-  if(o) isPassThrough(false);
   renderIsland();
-  if(!o) setTimeout(()=>{if(!isOpen) isPassThrough(true);},220);
 }
 const isBusy=()=>document.activeElement===$('isAddText')&&$('isAddText').value||document.querySelector('.modal-bg:not(.hidden)');
 async function isTick(){
-  if(winMode!=='island'||!isRect) return;
+  if(winMode!=='island'||!isCur) return;
   const c=await DESK.screen.getCursorScreenPoint().catch(()=>null); if(!c) return;
-  const x=c.x-isRect.x, y=c.y-isRect.y, inWinX=x>=0&&x<ISL.w;
-  const pill=$('isPill').getBoundingClientRect(), panel=$('isBody').getBoundingClientRect();
-  const onPill=x>=pill.left-6&&x<=pill.right+6&&y>=-2&&y<=pill.bottom+6;
-  const onTop=inWinX&&y>=-2&&y<=3;                       // 碰到螢幕最上緣（這一段）
-  if(!isOpen){ if(onPill||onTop) isSetOpen(true); return; }
-  const inside=inWinX&&y>=-2&&y<=Math.max(pill.bottom,panel.bottom)+10;
-  if(inside||isBusy()){isLeave=0; return;}
+  const r=isCur, m=isOpen?10:6;
+  const inside=c.x>=r.x-m&&c.x<=r.x+r.width+m&&c.y>=r.y-2&&c.y<=r.y+r.height+m;
+  const onTop=c.y<=isRect.y+2&&Math.abs(c.x-isRect.cx)<=230;      // 碰到螢幕最上緣（中間這一段）
+  if(!isOpen){ if(inside||onTop) isSetOpen(true); return; }
+  if(inside||onTop||isBusy()){isLeave=0; return;}
   if(!isLeave) isLeave=Date.now();
   else if(Date.now()-isLeave>450) isSetOpen(false);
 }
@@ -379,10 +386,9 @@ async function islandStart(){
     const ds=await DESK.screen.getAllDisplays(), c=await DESK.screen.getCursorScreenPoint().catch(()=>({x:0,y:0}));
     const inD=d=>c.x>=d.bounds.x&&c.x<d.bounds.x+d.bounds.width&&c.y>=d.bounds.y&&c.y<d.bounds.y+d.bounds.height;
     const d=ds.find(inD)||ds.find(d=>d.bounds.x===0&&d.bounds.y===0)||ds[0];
-    isRect={x:Math.round(d.workArea.x+(d.workArea.width-ISL.w)/2),y:d.workArea.y};
-    await DESK.window.setBounds({...isRect,width:ISL.w,height:ISL.h});
+    isRect={cx:d.workArea.x+d.workArea.width/2,y:d.workArea.y};
   }catch(e){isRect=null; return;}
-  renderIsland(); await isPassThrough(true);
+  renderIsland();
   setInterval(isTick,120);
 }
 setInterval(()=>{if(winMode==='island') renderIsland();},500);
