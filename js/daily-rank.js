@@ -1,28 +1,91 @@
-/* ---------- 每日任務（作息、飲食、保健、routine…）+ 段位 ---------- */
-const SLOTS={m:'早',n:'午',e:'晚'};
+/* ---------- 習慣（每日任務）+ 段位 ----------
+   每個習慣只有一種：重複週期（每天／每週／每月／每隔幾天）＋ 每期要做幾次。每按一下 +1（或 +step）。
+   hitems：{id,name,note,groupId,order,created,freq,days,every,target,unit,step,times}
+     freq='day'   每天（days 可以只選某幾天，null = 每天）
+     freq='every' 每隔 every 天（從 created 那天算）
+     freq='week' / 'month'  這一週／這個月總共要做 target 次
+   hdone：每天每項做了多少 {id:'日期|項目|', date, itemId, val} */
+const SLOTS={m:'早',n:'午',e:'晚'}, SLOT_T={m:'08:30',n:'12:30',e:'20:30'};   // 只用來轉換舊的「早午晚」資料
 // 段位看總經驗值 XP：習慣達標日、番茄鐘專注、完成待辦都會加分
 const RANKS=[['青銅',0,'#c08457'],['白銀',150,'#9aa6b5'],['黃金',600,'#d4a72c'],['白金',1800,'#3fb8b0'],['鑽石',4000,'#5b8cff'],['大師',8000,'#b06cff']];
 const RANK_RATE=0.8;                       // 一天完成 80% 以上算「達標日」
 const XP_RULE={day:10,perfect:15,pomoMin:5,todo:5,todoImp:10,onTime:3};
-let hDay=habitDay(), hEdit=false, hIdx=new Map(), suppSel={};
+let hDay=habitDay(), hEdit=false, hIdx=new Map();
 const byOrder=(a,b)=>(a.order||0)-(b.order||0);
-const doneId=(ds,it,s)=>`${ds}|${it.id}|${s||''}`;
-const getVal=(ds,it,s)=>hIdx.get(doneId(ds,it,s))?.val||0;
-function setVal(ds,it,s,val){
-  const id=doneId(ds,it,s), r=db.hdone.find(x=>x.id===id);
-  if(r) r.val=val; else db.hdone.push({id,date:ds,itemId:it.id,slot:s||'',val});
-  save();
+const doneId=(ds,it)=>`${ds}|${it.id}|`;
+const getVal=(ds,it)=>hIdx.get(doneId(ds,it))?.val||0;
+function setVal(ds,it,val){
+  const id=doneId(ds,it), r=db.hdone.find(x=>x.id===id);
+  if(r) r.val=val; else db.hdone.push({id,date:ds,itemId:it.id,slot:'',val});
+  hIdx.set(id,{val}); save();
 }
-const scheduled=(it,ds)=>(!it.days||it.days.includes(parse(ds).getDay()))&&(!it.created||it.created<=ds);
+const isPer=it=>it.freq==='week'||it.freq==='month';       // 一段期間內做幾次
+const tgt=it=>Math.max(1,+it.target||1);
+const monthStart=ds=>{const d=parse(ds); return ymd(new Date(d.getFullYear(),d.getMonth(),1));};
+function periodRange(ds,it){
+  if(it.freq==='week'){const s=weekStart(ds); return [s,addDays(s,7)];}
+  const s=monthStart(ds), d=parse(s); return [s,ymd(new Date(d.getFullYear(),d.getMonth()+1,1))];
+}
+function periodVal(ds,it){                 // 這一期（每天的就是當天）做了多少
+  if(!isPer(it)) return getVal(ds,it);
+  const [a,b]=periodRange(ds,it); let n=0; for(let d=a; d<b; d=addDays(d,1)) n+=getVal(d,it); return n;
+}
+const started=(it,ds)=>!it.created||it.created<=ds;
+// 這天要不要出現在清單上
+function shows(it,ds){
+  if(!started(it,ds)) return false;
+  if(it.freq==='every') return Math.round((parse(ds)-parse(it.created||ds))/864e5)%Math.max(1,it.every||1)===0;
+  if(isPer(it)) return true;
+  return !it.days||it.days.includes(parse(ds).getDay());
+}
+// 這天算不算進完成率：每週／每月的習慣只在「有做的那天」算（沒做的日子不會拉低完成率）
+const scheduled=(it,ds)=>isPer(it)?started(it,ds)&&getVal(ds,it)>0:shows(it,ds);
 function itemProgress(ds,it){              // [完成量, 總量]
-  if(it.type==='supp'){const sl=it.slots||[]; return [sl.filter(s=>getVal(ds,it,s)>0).length,sl.length];}
-  if(it.type==='count') return [Math.min(1,getVal(ds,it)/(it.target||1)),1];
-  if(it.type==='timer'){const m=sumMin(it.habitId,ds,addDays(ds,1)); return [it.target?Math.min(1,m/it.target):(m>0?1:0),1];}
-  return [getVal(ds,it)>0?1:0,1];
+  if(isPer(it)) return [1,1];
+  return [Math.min(1,getVal(ds,it)/tgt(it)),1];
 }
-const isDone=(ds,it)=>{const [a,b]=itemProgress(ds,it); return b>0&&a>=b;};
+const isDone=(ds,it)=>isPer(it)?getVal(ds,it)>0:getVal(ds,it)>=tgt(it);
+const fullDone=(ds,it)=>periodVal(ds,it)>=tgt(it);           // 清單上顯示「完成」：這一期的次數達到了
 function dayStat(ds){let d=0,t=0,n=0,c=0; for(const it of db.hitems) if(scheduled(it,ds)){const [a,b]=itemProgress(ds,it); d+=a; t+=b; n++; if(b&&a>=b) c++;} return {rate:t?d/t:0,done:c,total:n};}
 const daysLabel=d=>!d||d.length===7?'':d.join()==='1,2,3,4,5'?'平日':d.join()==='0,6'?'週末':d.map(x=>WD[x]).join('');
+const freqLabel=it=>it.freq==='every'?`每 ${it.every||1} 天`:it.freq==='week'?`每週 ${tgt(it)} 次`:it.freq==='month'?`每月 ${tgt(it)} 次`:daysLabel(it.days);
+
+/* 舊資料轉成新格式（每台裝置轉出來的結果一樣，同步不會打架）：
+   打勾 → 每天 1 次；計數 → 每天 N（單位、每按加多少不變）；保健早午晚 → 每天 N 次 + 提醒時間；
+   計時項目 → 每天 1 次；左邊的「計時習慣」→ 每週 N 次；Routine／保健群組 → 一般群組 */
+function migrateHabits(){
+  let ch=false;
+  const timerOf={};                        // 計時習慣 id → 轉成哪個項目
+  for(const it of db.hitems) if(it.type==='timer'&&it.habitId) timerOf[it.habitId]=it.id;
+  for(const h of db.habits||[]){
+    const id=timerOf[h.id]||'hb-'+h.id; timerOf[h.id]=id;
+    if(!db.hitems.some(i=>i.id===id)&&!db.deleted?.[id]){
+      db.hitems.push({id,name:`${h.icon||''} ${h.name}`.trim(),note:'',groupId:'',order:0,created:'2000-01-01',freq:'week',target:Math.max(1,Math.round(h.goal||1)),unit:'',step:1,times:[]}); ch=true;
+    }
+  }
+  const add=(date,itemId,n)=>{const id=`${date}|${itemId}|`, r=db.hdone.find(x=>x.id===id); if(r) r.val+=n; else db.hdone.push({id,date,itemId,slot:'',val:n});};
+  for(const l of db.habitLogs||[]) if(timerOf[l.habitId]) add(l.date,timerOf[l.habitId],1);
+  if(db.habits?.length||db.habitLogs?.length||db.habitTimer){db.habits=[]; db.habitLogs=[]; db.habitTimer=null; ch=true;}
+  for(const it of db.hitems){
+    if(it.freq) continue;
+    const t=it.type; it.freq='day';
+    if(t==='supp'){it.target=(it.slots||[]).length||1; it.unit='次'; it.step=1; it.times=(it.slots||[]).map(s=>SLOT_T[s]);}
+    else if(t==='count'){it.target=Math.max(1,it.target||1); it.unit=it.unit||''; it.step=Math.max(1,it.step||1);}
+    else{it.target=1; it.unit=''; it.step=1;}
+    it.times??=[];
+    for(const k of ['type','slots','must','habitId']) delete it[k];
+    ch=true;
+  }
+  const slotRecs=db.hdone.filter(r=>r.slot);   // 早午晚分開記的 → 合成一筆（勾了幾個時段 = 幾次）
+  if(slotRecs.length){
+    db.hdone=db.hdone.filter(r=>!r.slot);
+    for(const r of slotRecs) if(r.val>0) add(r.date,r.itemId,1);
+    ch=true;
+  }
+  for(const g of db.hgroups) if(g.kind){delete g.kind; ch=true;}
+  if(ch) save();
+  return ch;
+}
 
 // 新使用者一開始是空的：不建立範例群組，讓每個人自己新增（資料存在自己的瀏覽器和 Google 雲端硬碟）
 
@@ -30,7 +93,7 @@ const daysLabel=d=>!d||d.length===7?'':d.join()==='1,2,3,4,5'?'平日':d.join()=
 // 1. 雲端已有自己的群組時，本機「沒動過、沒打過勾」的範例直接拿掉（不留刪除紀錄，不影響別台）
 // 2. 同名的群組合併成一個；同一群組裡同名的項目也合併，打勾紀錄一起搬過去
 function dedupeHabits(remote){
-  let changed=false;
+  let changed=migrateHabits();
   const used=new Set(db.hdone.map(r=>r.itemId)), isTpl=x=>x.id.startsWith('tpl-')&&(x.u||0)<=1;
   if(remote?.hgroups?.length){
     const rg=new Set(remote.hgroups.map(g=>g.id)), ri=new Set((remote.hitems||[]).map(i=>i.id));
@@ -46,15 +109,15 @@ function dedupeHabits(remote){
   // 留哪一份：自己建的（非範例）優先，再來是最近改過的
   const pick=a=>a.slice().sort((x,y)=>(x.id.startsWith('tpl-')-y.id.startsWith('tpl-'))||((y.u||0)-(x.u||0)))[0];
   const groupBy=(arr,key)=>{const m=new Map(); for(const x of arr){const k=key(x); m.has(k)?m.get(k).push(x):m.set(k,[x]);} return [...m.values()].filter(a=>a.length>1);};
-  for(const dup of groupBy(db.hgroups,g=>g.kind+'|'+(g.name||'').trim())){
+  for(const dup of groupBy(db.hgroups,g=>(g.name||'').trim())){
     const keep=pick(dup);
     for(const g of dup) if(g!==keep){db.hitems.forEach(i=>{if(i.groupId===g.id) i.groupId=keep.id;}); db.hgroups=db.hgroups.filter(x=>x!==g); changed=true;}
   }
-  for(const dup of groupBy(db.hitems,i=>i.groupId+'|'+i.type+'|'+(i.name||'').trim())){
+  for(const dup of groupBy(db.hitems,i=>i.groupId+'|'+(i.name||'').trim())){
     const keep=pick(dup);
     for(const it of dup) if(it!==keep){
       for(const r of db.hdone.filter(r=>r.itemId===it.id)){
-        const id=doneId(r.date,keep,r.slot), k=db.hdone.find(x=>x.id===id);
+        const id=doneId(r.date,keep), k=db.hdone.find(x=>x.id===id);
         if(k){k.val=Math.max(k.val,r.val); db.hdone=db.hdone.filter(x=>x!==r);}
         else Object.assign(r,{id,itemId:keep.id});
       }
@@ -150,20 +213,27 @@ let hStatMode=ls('hStatMode')||'streak', hsView='week', hsAnchor=habitDay();
 const ICOL=['#6aa3f5','#f6c453','#ef5350','#3ecf8e','#4fb3e8','#7dd3d8','#d4d43c','#a259f7','#f062b0','#a8d5a2','#e8a184','#8c9eff'];
 const itemColor=it=>ICOL[[...it.id].reduce((h,c)=>(h*31+c.charCodeAt(0))>>>0,7)%ICOL.length];
 const doneOn=(it,d)=>scheduled(it,d)&&isDone(d,it);
-function itemStreak(it){        // 往回數連續完成的天數（今天還沒做就從昨天算；不用做的日子跳過）
+function itemStreak(it){        // 每天的：往回數連續完成的天數（今天還沒做就從昨天算；不用做的日子跳過）。每週／每月的：連續達標幾週／幾個月
+  if(isPer(it)){
+    const prev=ds=>addDays(periodRange(ds,it)[0],-1);
+    let d=habitDay(), n=0, guard=0; if(!fullDone(d,it)) d=prev(d);
+    while(guard++<300&&started(it,d)&&fullDone(d,it)){n++; d=prev(d);}
+    return n;
+  }
   let d=habitDay(), n=0, guard=0; if(!doneOn(it,d)) d=addDays(d,-1);
-  while(guard++<1500){ if(it.created&&d<it.created) break;
-    if(!scheduled(it,d)){d=addDays(d,-1); continue;} if(!isDone(d,it)) break; n++; d=addDays(d,-1); }
+  while(guard++<1500){ if(!started(it,d)) break;
+    if(!shows(it,d)){d=addDays(d,-1); continue;} if(!isDone(d,it)) break; n++; d=addDays(d,-1); }
   return n;
 }
 function itemTotal(it){
-  const dates=new Set(it.type==='timer'?db.habitLogs.filter(l=>l.habitId===it.habitId).map(l=>l.date):db.hdone.filter(r=>r.itemId===it.id&&r.val>0).map(r=>r.date));
+  const dates=new Set(db.hdone.filter(r=>r.itemId===it.id&&r.val>0).map(r=>r.date));
   let n=0; for(const d of dates) if(isDone(d,it)) n++; return n;
 }
 function renderHabStats(){
   hIdx=new Map(db.hdone.map(r=>[r.id,r]));
   document.querySelectorAll('#hsSeg .pbtn').forEach(b=>b.classList.toggle('on',b.dataset.v===hsView));
-  const t=habitDay(), items=[...db.hgroups].sort(byOrder).flatMap(g=>db.hitems.filter(i=>i.groupId===g.id).sort(byOrder));
+  const t=habitDay(), gids=new Set(db.hgroups.map(g=>g.id));
+  const items=[...db.hitems.filter(i=>!gids.has(i.groupId)).sort(byOrder),...[...db.hgroups].sort(byOrder).flatMap(g=>db.hitems.filter(i=>i.groupId===g.id).sort(byOrder))];
   if(!items.length){$('hsBody').innerHTML='<div class="muted">還沒有每日任務</div>'; return;}
   if(hsView==='week'){
     const ws=weekStart(hsAnchor), days=Array.from({length:7},(_,i)=>addDays(ws,i)), we=parse(days[6]), wsD=parse(ws);
@@ -204,6 +274,19 @@ function renderHabWeek(){
 $('hWeek').onclick=e=>{const b=e.target.closest('[data-d]'); if(b){hDay=b.dataset.d; renderDaily();}};
 // 收合的群組（每台裝置各自記）
 let hFold=new Set(jget('hFold')||[]);
+function habitRow(it){
+  const on=shows(it,hDay), T=tgt(it), per=isPer(it), v=periodVal(hDay,it), today=getVal(hDay,it), full=v>=T;
+  const fl=freqLabel(it), single=T===1&&!per;
+  const tags=(fl?`<span class="htag">${fl}</span>`:'')+((it.times||[]).length?`<span class="htag" title="提醒時間">⏰ ${it.times.join(' ')}</span>`:'')+(hEdit&&!on?'<span class="htag">今天休息</span>':'');
+  const edit=hEdit?`<span class="hedit"><button data-act="iup" data-i="${it.id}">↑</button><button data-act="idown" data-i="${it.id}">↓</button><button data-act="iedit" data-i="${it.id}">✏️</button></span>`:'';
+  const num=x=>Number.isInteger(x)?x:+x.toFixed(1);
+  const prog=single?'':`<span class="hprog">${per?(it.freq==='week'?'本週 ':'本月 '):''}${num(v)} / ${T}${it.unit?' '+esc(it.unit):''}</span>`;
+  const side=hEdit?'':prog+(today>0&&!single?`<button class="hminus" data-act="dec" data-i="${it.id}" title="減一次">−</button>`:'')+
+    `<button class="hbtn${full?' on':''}" data-act="inc" data-i="${it.id}" title="${single?(full?'取消':'完成'):'按一下 +'+(it.step||1)+'（右鍵 −）'}">${full?'✓':single?'':'+'}</button>`;
+  const stat=hEdit?'':(hStatMode==='total'?`<button class="hstat" data-act="stat" title="點一下切換成「連續」"><b>${itemTotal(it)}</b><small>總天數</small></button>`
+    :`<button class="hstat" data-act="stat" title="點一下切換成「總天數」"><b>${itemStreak(it)}</b><small>${per?(it.freq==='week'?'連續週':'連續月'):'當前連續'}</small></button>`);
+  return `<div class="hi${full&&on?' done':''}${on?'':' off'}" data-sid="${it.id}">${dragHandle('hi')}<div class="hi-main"><div class="hi-name">${esc(it.name)} ${tags}</div>${it.note?`<div class="hi-note">${esc(it.note)}</div>`:''}</div><div class="hi-side">${side}</div>${stat}${edit}</div>`;
+}
 function renderDaily(){
   if(SORT.on) return;   // 拖曳中先不重畫
   hIdx=new Map(db.hdone.map(r=>[r.id,r]));
@@ -212,88 +295,60 @@ function renderDaily(){
   $('hdTitle').textContent=`${d.getMonth()+1}/${d.getDate()}（${WD[d.getDay()]}）${hDay===t?' 今天':''}`;
   const st=dayStat(hDay); $('hdCount').textContent=`今日任務 ${st.done} / ${st.total}`;
   $('hEditBtn').textContent=hEdit?'✓ 完成':'✏️ 編輯';
-  const running=db.habitTimer;
   let h='';
+  const gids=new Set(db.hgroups.map(g=>g.id));
+  const loose=db.hitems.filter(i=>!gids.has(i.groupId)).sort(byOrder).filter(i=>hEdit||shows(i,hDay));
+  if(loose.length) h+=`<div class="hg" data-sid=""><div class="hg-head"><span class="grow muted">未分組</span></div>${loose.map(habitRow).join('')}</div>`;
   for(const g of [...db.hgroups].sort(byOrder)){
     const all=db.hitems.filter(i=>i.groupId===g.id).sort(byOrder);
-    const items=hEdit?all:all.filter(i=>scheduled(i,hDay));
+    const items=hEdit?all:all.filter(i=>shows(i,hDay));
     if(!items.length&&!hEdit) continue;
-    const live=items.filter(i=>scheduled(i,hDay)), gc=live.filter(i=>isDone(hDay,i)).length;
+    const gc=items.filter(i=>shows(i,hDay)&&fullDone(hDay,i)).length, gn=items.filter(i=>shows(i,hDay)).length;
     const fold=hFold.has(g.id);
     h+=`<div class="hg${fold?' folded':''}" data-sid="${g.id}"><div class="hg-head" data-act="fold" data-g="${g.id}" title="${fold?'展開':'收合'}">${dragHandle('hg')}<span class="fold">${fold?'▸':'▾'}</span><span class="grow">${esc(g.icon||'')} ${esc(g.name)}</span>`+
       (hEdit?`<span class="hedit"><button data-act="gup" data-g="${g.id}" title="上移">↑</button><button data-act="gdown" data-g="${g.id}" title="下移">↓</button><button data-act="gedit" data-g="${g.id}" title="編輯群組">✏️</button><button data-act="gdel" data-g="${g.id}" title="刪除群組">🗑</button></span>`
-        :`<span class="cnt">${gc} / ${live.length}</span>${g.kind==='routine'&&live.length?(gc===live.length?'<span class="hrun" style="background:var(--green)">✓ 完成</span>':`<button class="hrun" data-act="run" data-g="${g.id}">▶ ${gc?'繼續':'開始'}</button>`):''}`)+'</div>';
-    let list=items;
-    if(fold){h+='</div>'; continue;}
-    if(g.kind==='supp'&&!hEdit){           // 保健：早／午／晚 進度，點一下只看那個時段
-      const sl=Object.keys(SLOTS).filter(s=>items.some(i=>(i.slots||[]).includes(s)));
-      if(sl.length>1) h+='<div class="schips">'+sl.map(s=>{const its=items.filter(i=>(i.slots||[]).includes(s)), c=its.filter(i=>getVal(hDay,i,s)>0).length;
-        return `<button class="schip${c===its.length?' full':''}${suppSel[g.id]===s?' sel':''}" data-act="slot" data-g="${g.id}" data-s="${s}">${SLOTS[s]} ${c}/${its.length}</button>`;}).join('')+'</div>';
-      if(suppSel[g.id]) list=items.filter(i=>(i.slots||[]).includes(suppSel[g.id]));
-    }
-    list.forEach((it,k)=>{
-      const on=scheduled(it,hDay), done=on&&isDone(hDay,it), dl=daysLabel(it.days);
-      const lead=g.kind==='routine'?`<span class="hnum">${k+1}</span>`:'';
-      let left='', side='';
-      if(it.type==='supp'){
-        side=(it.slots||[]).map(s=>`<button class="slotb${it.must?' must':''}${getVal(hDay,it,s)?' on':''}" data-act="chk" data-i="${it.id}" data-s="${s}">${SLOTS[s]}</button>`).join('');
-      }else{
-        left=`<button class="hck${done?' on':''}" data-act="chk" data-i="${it.id}"></button>`;
-        if(it.type==='count') side=`<button class="hstep" data-act="dec" data-i="${it.id}">−</button><span>${getVal(hDay,it)} / ${it.target} ${esc(it.unit||'')}</span><button class="hstep" data-act="inc" data-i="${it.id}">+</button>`;
-        if(it.type==='timer'){
-          const m=sumMin(it.habitId,hDay,addDays(hDay,1)), run=running?.habitId===it.habitId;
-          side=`<span>${run?'<span class="htimer" data-start="'+running.start+'">'+fmtClock((Date.now()-running.start)/1000)+'</span>':fmtDur(m)+(it.target?' / '+it.target+' 分':'')}</span>`+
-            (hDay===t?`<button class="hstep" data-act="${run?'tstop':'tstart'}" data-i="${it.id}" title="${run?'停止並記錄':'開始計時'}">${run?'■':'▶'}</button>`:'');
-        }
-      }
-      const tags=(dl?`<span class="htag">${dl}</span>`:'')+(it.must?'<span class="htag must">必吃</span>':'')+(hEdit&&!on?'<span class="htag">今天休息</span>':'');
-      const edit=hEdit?`<span class="hedit"><button data-act="iup" data-i="${it.id}">↑</button><button data-act="idown" data-i="${it.id}">↓</button><button data-act="iedit" data-i="${it.id}">✏️</button></span>`:'';
-      const stat=hEdit?'':(hStatMode==='total'?`<button class="hstat" data-act="stat" title="點一下切換成「當前連續」"><b>${itemTotal(it)}</b><small>總天數</small></button>`
-        :`<button class="hstat" data-act="stat" title="點一下切換成「總天數」"><b>${itemStreak(it)}</b><small>當前連續</small></button>`);
-      h+=`<div class="hi${done?' done':''}${on?'':' off'}" data-sid="${it.id}">${dragHandle('hi')}${lead}${hEdit?'':left}<div class="hi-main"><div class="hi-name">${esc(it.name)} ${tags}</div>${it.note?`<div class="hi-note">${esc(it.note)}</div>`:''}</div><div class="hi-side">${hEdit?'':side}</div>${stat}${edit}</div>`;
-    });
-    if(hEdit) h+=`<button class="hadd" data-act="iadd" data-g="${g.id}">＋ 在「${esc(g.name)}」新增項目</button>`;
+        :`<span class="cnt">${gc} / ${gn}</span>`)+'</div>';
+    if(!fold) h+=items.map(habitRow).join('')+(hEdit?`<button class="hadd" data-act="iadd" data-g="${g.id}">＋ 在「${esc(g.name)}」新增習慣</button>`:'');
     h+='</div>';
   }
-  if(hEdit) h+=`<button class="hadd" data-act="gadd" style="margin-top:18px">＋ 新增群組</button>`;
-  $('hToday').innerHTML=h||'<div class="muted">今天沒有任務。按右上「✏️ 編輯」新增群組和項目。</div>';
+  if(hEdit) h+=`<button class="hadd" data-act="iadd" data-g="" style="margin-top:18px">＋ 新增習慣（不分組）</button><button class="hadd" data-act="gadd" style="margin-top:8px">＋ 新增群組</button>`;
+  $('hToday').innerHTML=h||'<div class="muted">還沒有習慣。按右上「✏️ 編輯」新增，例如「💊 吃藥 每天 3 次」。</div>';
 }
 function moveOrder(list,item,dir){
   list.sort(byOrder).forEach((x,i)=>x.order=i*10);
   const i=list.indexOf(item), j=i+dir; if(j<0||j>=list.length) return;
   [list[i].order,list[j].order]=[list[j].order,list[i].order];
 }
+function habitStep(it,dir){
+  const T=tgt(it), cur=getVal(hDay,it), step=+it.step||1;
+  if(T===1&&!isPer(it)) return setVal(hDay,it,dir>0&&!cur?1:0);   // 只要做一次的：按一下打勾，再按一下取消
+  if(dir<0) return setVal(hDay,it,Math.max(0,cur-step));
+  if(periodVal(hDay,it)>=T) return toast('已經達成了 🎉 按 − 可以減回去');
+  setVal(hDay,it,isPer(it)?cur+step:Math.min(T,cur+step));
+}
 $('hToday').onclick=async e=>{
   const b=e.target.closest('[data-act]'); if(!b) return;
   const act=b.dataset.act, it=db.hitems.find(x=>x.id===b.dataset.i), g=db.hgroups.find(x=>x.id===b.dataset.g);
   switch(act){
     case 'fold':
+      if(!g) return;
       hFold.has(g.id)?hFold.delete(g.id):hFold.add(g.id); ls('hFold',JSON.stringify([...hFold])); return renderDaily();
-    case 'chk':
-      if(it.type==='count') setVal(hDay,it,'',getVal(hDay,it)>=it.target?0:it.target);
-      else if(it.type==='timer') return alert('計時項目請按右邊的 ▶ 開始計時，達到目標就會自動打勾。');
-      else {const s=b.dataset.s||''; setVal(hDay,it,s,getVal(hDay,it,s)?0:1);}
-      break;
-    case 'inc': case 'dec': setVal(hDay,it,'',Math.max(0,getVal(hDay,it)+(act==='inc'?1:-1)*(it.step||1))); break;
-    case 'tstart':
-      if(db.habitTimer){if(!await ask('另一個計時正在進行，要先停止並記錄它嗎？')) return; stopHabit();}
-      db.habitTimer={habitId:it.habitId,start:Date.now()}; save(); renderMini(); break;
-    case 'tstop': return stopHabit();
-    case 'run': return openRoutine(g.id);
+    case 'inc': case 'dec': habitStep(it,act==='inc'?1:-1); break;
     case 'stat': hStatMode=hStatMode==='total'?'streak':'total'; ls('hStatMode',hStatMode); return renderDaily();
-    case 'slot': suppSel[g.id]=suppSel[g.id]===b.dataset.s?'':b.dataset.s; break;
-    case 'iadd': return openItemEd(null,g.id);
+    case 'iadd': return openItemEd(null,b.dataset.g);
     case 'iedit': return openItemEd(it);
     case 'iup': case 'idown': moveOrder(db.hitems.filter(x=>x.groupId===it.groupId),it,act==='iup'?-1:1); save(); break;
     case 'gup': case 'gdown': moveOrder(db.hgroups,g,act==='gup'?-1:1); save(); break;
     case 'gedit': return openGroupEd(g);
     case 'gadd': return openGroupEd(null);
     case 'gdel':
-      if(!await ask(`刪除「${g.name}」和裡面的所有項目？`)) return;
-      db.hitems=db.hitems.filter(x=>x.groupId!==g.id); db.hgroups=db.hgroups.filter(x=>x!==g); save(); break;
+      if(!await ask(`刪除群組「${g.name}」？裡面的習慣會移到「未分組」。`)) return;
+      db.hitems.forEach(x=>{if(x.groupId===g.id) x.groupId='';}); db.hgroups=db.hgroups.filter(x=>x!==g); save(); break;
   }
   renderHabit();
 };
+// 右鍵（手機長按）圓形按鈕 = 減一次
+$('hToday').addEventListener('contextmenu',e=>{const b=e.target.closest('[data-act="inc"]'); if(!b) return; e.preventDefault(); habitStep(db.hitems.find(x=>x.id===b.dataset.i),-1); renderHabit();});
 /* 按住「≡」把手上下拖曳：群組換順序、群組裡的項目換順序 */
 makeSortable($('hToday'),'hg','.hg',ids=>{
   reorderSubset([...db.hgroups].sort(byOrder),ids).forEach((g,i)=>g.order=i*10); save(); renderDaily();
@@ -306,97 +361,67 @@ $('hEditBtn').onclick=()=>{hEdit=!hEdit; renderDaily();};
 $('hdPrev').onclick=()=>{hDay=addDays(hDay,-1); renderDaily();};
 $('hdNext').onclick=()=>{hDay=addDays(hDay,1); renderDaily();};
 
-/* 項目編輯視窗 */
-let hiEditing=null, hiSlots=[], hiDays=[];
+/* 習慣編輯視窗 */
+let hiEditing=null, hiDays=[], hiFreq='day', hiTimes=[];
 const paintSeg=(id,attr,vals)=>document.querySelectorAll(`#${id} .pbtn`).forEach(b=>b.classList.toggle('on',vals.includes(b.dataset[attr])));
-function hiTypeUI(){const t=$('hiType').value; $('hiCount').classList.toggle('hidden',t!=='count'); $('hiTimer').classList.toggle('hidden',t!=='timer'); $('hiSupp').classList.toggle('hidden',t!=='supp');}
+function hiFreqUI(){
+  paintSeg('hiFreq','f',[hiFreq]);
+  $('hiDaysBox').classList.toggle('hidden',hiFreq!=='day');
+  $('hiEveryBox').classList.toggle('hidden',hiFreq!=='every');
+  $('hiCntLbl').textContent={day:'每天要做幾次',every:'那天要做幾次',week:'每週總共要做幾次',month:'每月總共要做幾次'}[hiFreq];
+}
+function hiTimesUI(){
+  $('hiTimes').innerHTML=hiTimes.map((t,i)=>`<span class="htime"><input type="time" value="${t}" data-ti="${i}"><button type="button" class="x" data-tdel="${i}" title="刪除">✕</button></span>`).join('')+
+    '<button type="button" class="ghost" id="hiTimeAdd" style="padding:4px 10px;font-size:13px">＋ 提醒時間</button>';
+}
 function openItemEd(it,groupId){
-  hiEditing=it; $('hiTitle').textContent=it?'編輯項目':'新增項目';
-  $('hiGroup').innerHTML=[...db.hgroups].sort(byOrder).map(g=>`<option value="${g.id}">${esc(g.icon||'')} ${esc(g.name)}</option>`).join('');
-  $('hiHabit').innerHTML=db.habits.map(h=>`<option value="${h.id}">${esc(h.icon)} ${esc(h.name)}</option>`).join('')+'<option value="__new">＋ 用這個名稱新增一個計時習慣</option>';
-  const gid=it?it.groupId:groupId, kind=db.hgroups.find(g=>g.id===gid)?.kind;
-  $('hiName').value=it?.name||''; $('hiNote').value=it?.note||''; $('hiGroup').value=gid;
-  $('hiType').value=it?.type||(kind==='supp'?'supp':'check');
-  $('hiTarget').value=it?.target||''; $('hiUnit').value=it?.unit||''; $('hiStep').value=it?.step||1;
-  $('hiHabit').value=it?.habitId&&db.habits.some(h=>h.id===it.habitId)?it.habitId:'__new'; $('hiMin').value=it?.target??0;
-  hiSlots=[...(it?.slots||['m'])]; $('hiMust').checked=!!it?.must;
-  hiDays=(it?.days||[0,1,2,3,4,5,6]).map(String);
-  paintSeg('hiSlots','s',hiSlots); paintSeg('hiDays','d',hiDays); hiTypeUI();
+  hiEditing=it; $('hiTitle').textContent=it?'編輯習慣':'新增習慣';
+  $('hiGroup').innerHTML='<option value="">（不分組）</option>'+[...db.hgroups].sort(byOrder).map(g=>`<option value="${g.id}">${esc(g.icon||'')} ${esc(g.name)}</option>`).join('');
+  $('hiName').value=it?.name||''; $('hiNote').value=it?.note||''; $('hiGroup').value=it?(db.hgroups.some(g=>g.id===it.groupId)?it.groupId:''):(groupId||'');
+  hiFreq=it?.freq||'day'; $('hiEvery').value=it?.every||2;
+  $('hiTarget').value=it?tgt(it):1; $('hiUnit').value=it?.unit||''; $('hiStep').value=it?.step||1;
+  $('hiStart').value=it?.created&&it.created>'2001'?it.created:habitDay();
+  hiDays=(it?.days||[0,1,2,3,4,5,6]).map(String); hiTimes=[...(it?.times||[])];
+  paintSeg('hiDays','d',hiDays); hiFreqUI(); hiTimesUI();
   $('hiDel').classList.toggle('hidden',!it);
   $('hiModal').classList.remove('hidden'); $('hiName').focus();
 }
-$('hiType').onchange=hiTypeUI;
-$('hiSlots').onclick=e=>{const b=e.target.closest('[data-s]'); if(!b) return; const s=b.dataset.s; hiSlots=hiSlots.includes(s)?hiSlots.filter(x=>x!==s):[...hiSlots,s]; paintSeg('hiSlots','s',hiSlots);};
+$('hiFreq').onclick=e=>{const b=e.target.closest('[data-f]'); if(b){hiFreq=b.dataset.f; hiFreqUI();}};
 $('hiDays').onclick=e=>{const b=e.target.closest('[data-d]'); if(!b) return; const d=b.dataset.d; hiDays=hiDays.includes(d)?hiDays.filter(x=>x!==d):[...hiDays,d]; paintSeg('hiDays','d',hiDays);};
-$('hiForm').addEventListener('click',e=>{const q=e.target.dataset.q; if(!q) return; hiDays=q==='all'?['0','1','2','3','4','5','6']:['1','2','3','4','5']; paintSeg('hiDays','d',hiDays);});
+$('hiForm').addEventListener('click',e=>{
+  const q=e.target.dataset.q; if(q){hiDays=q==='all'?['0','1','2','3','4','5','6']:['1','2','3','4','5']; paintSeg('hiDays','d',hiDays); return;}
+  if(e.target.id==='hiTimeAdd'){hiTimes.push(hiTimes.length?hiTimes[hiTimes.length-1]:'08:00'); hiTimesUI(); return;}
+  if(e.target.dataset.tdel){hiTimes.splice(+e.target.dataset.tdel,1); hiTimesUI();}
+});
+$('hiTimes').onchange=e=>{const i=e.target.dataset.ti; if(i!=null&&e.target.value) hiTimes[+i]=e.target.value;};
 const closeHi=()=>$('hiModal').classList.add('hidden');
 $('hiCancel').onclick=closeHi; $('hiModal').onclick=e=>{if(e.target.id==='hiModal') closeHi();};
 $('hiDel').onclick=async()=>{if(await ask(`刪除「${hiEditing.name}」？`)){db.hitems=db.hitems.filter(x=>x!==hiEditing); save(); closeHi(); renderHabit();}};
 $('hiForm').onsubmit=e=>{e.preventDefault();
-  const type=$('hiType').value, days=hiDays.map(Number).sort();
-  if(type==='supp'&&!hiSlots.length) return alert('請至少選一個時段');
-  if(!days.length) return alert('請至少選一天');
-  const d={name:$('hiName').value.trim(),note:$('hiNote').value.trim(),type,groupId:$('hiGroup').value,days:days.length===7?null:days};
-  if(type==='count') Object.assign(d,{target:Math.max(1,+$('hiTarget').value||1),unit:$('hiUnit').value.trim(),step:Math.max(1,+$('hiStep').value||1)});
-  if(type==='timer'){
-    let hid=$('hiHabit').value;
-    if(hid==='__new'){hid=uid(); db.habits.push({id:hid,name:d.name,icon:'⏱',goal:0,color:COLORS[db.habits.length%COLORS.length]});}
-    Object.assign(d,{habitId:hid,target:Math.max(0,+$('hiMin').value||0)});
-  }
-  if(type==='supp') Object.assign(d,{slots:Object.keys(SLOTS).filter(s=>hiSlots.includes(s)),must:$('hiMust').checked});
-  if(hiEditing){['target','unit','step','habitId','slots','must'].forEach(k=>delete hiEditing[k]); Object.assign(hiEditing,d);}
-  else db.hitems.push({id:uid(),order:Date.now(),created:habitDay(),...d});
+  const days=hiDays.map(Number).sort();
+  if(hiFreq==='day'&&!days.length) return alert('請至少選一天');
+  const start=$('hiStart').value||habitDay();
+  const d={name:$('hiName').value.trim(),note:$('hiNote').value.trim(),groupId:$('hiGroup').value,freq:hiFreq,
+    days:hiFreq==='day'&&days.length<7?days:null,every:hiFreq==='every'?Math.max(2,Math.round(+$('hiEvery').value||2)):null,
+    target:Math.max(1,+$('hiTarget').value||1),unit:$('hiUnit').value.trim(),step:Math.max(1,+$('hiStep').value||1),
+    times:[...new Set(hiTimes.filter(Boolean))].sort()};
+  if(hiEditing){
+    // 舊資料的開始日是 2000-01-01：沒改日期就保留，不要因為打開編輯就把以前的紀錄排除掉
+    if(!(hiEditing.created&&hiEditing.created<='2001'&&start===habitDay())) d.created=start;
+    Object.assign(hiEditing,d);
+  }else db.hitems.push({id:uid(),order:Date.now(),created:start,...d});
   save(); closeHi(); renderHabit();};
 
-/* 群組編輯視窗 */
+/* 群組編輯視窗（群組只用來分類） */
 let hgEditing=null;
 function openGroupEd(g){
   hgEditing=g; $('hgTitle').textContent=g?'編輯群組':'新增群組';
-  $('hgIcon').value=g?.icon||'📋'; $('hgName').value=g?.name||''; $('hgKind').value=g?.kind||'normal';
+  $('hgIcon').value=g?.icon||'📋'; $('hgName').value=g?.name||'';
   $('hgModal').classList.remove('hidden'); $('hgName').focus();
 }
 const closeHg=()=>$('hgModal').classList.add('hidden');
 $('hgCancel').onclick=closeHg; $('hgModal').onclick=e=>{if(e.target.id==='hgModal') closeHg();};
 $('hgForm').onsubmit=e=>{e.preventDefault();
-  const d={icon:$('hgIcon').value.trim(),name:$('hgName').value.trim(),kind:$('hgKind').value};
+  const d={icon:$('hgIcon').value.trim(),name:$('hgName').value.trim()};
   if(hgEditing) Object.assign(hgEditing,d); else db.hgroups.push({id:uid(),order:Date.now(),...d});
   save(); closeHg(); renderHabit();};
-
-/* Routine：一步一步照順序做 */
-let RT=null;
-function openRoutine(gid){
-  const g=db.hgroups.find(x=>x.id===gid);
-  const list=db.hitems.filter(i=>i.groupId===gid&&scheduled(i,hDay)).sort(byOrder);
-  RT={g,list,idx:-1,start:Date.now(),ended:false}; rtNext();
-  $('rtModal').classList.remove('hidden');
-}
-function rtNext(){                          // 跳到下一個還沒完成的步驟
-  hIdx=new Map(db.hdone.map(r=>[r.id,r]));
-  let i=RT.idx+1; while(i<RT.list.length&&isDone(hDay,RT.list[i])) i++;
-  RT.idx=i; rtShow();
-}
-function rtShow(){
-  const n=RT.list.length, done=RT.list.filter(i=>isDone(hDay,i)).length, it=RT.list[RT.idx];
-  $('rtGroup').textContent=`${RT.g.icon||''} ${RT.g.name}`;
-  $('rtBar').style.width=(done/n*100)+'%';
-  if(!it){
-    RT.ended=true;
-    $('rtStep').textContent=`${done} / ${n} 完成`; $('rtName').textContent=done===n?'🎉 全部完成！':'這輪走完了';
-    $('rtNote').textContent=done===n?'做得好，今天的 routine 達成了':'有跳過的步驟，可以之後再回來勾';
-    $('rtDone').textContent='關閉'; $('rtSkip').classList.add('hidden'); return;
-  }
-  $('rtStep').textContent=`第 ${RT.idx+1} / ${n} 步 · 已完成 ${done}`;
-  $('rtName').textContent=it.name; $('rtNote').textContent=it.note||'';
-  $('rtDone').textContent='✓ 完成，下一步'; $('rtSkip').classList.remove('hidden');
-}
-$('rtDone').onclick=()=>{
-  if(RT.ended) return $('rtClose').onclick();
-  const it=RT.list[RT.idx];
-  if(it.type==='count') setVal(hDay,it,'',it.target);
-  else if(it.type==='supp') (it.slots||[]).forEach(s=>setVal(hDay,it,s,1));
-  else if(it.type!=='timer') setVal(hDay,it,'',1);
-  rtNext();
-};
-$('rtSkip').onclick=rtNext;
-$('rtClose').onclick=()=>{$('rtModal').classList.add('hidden'); RT=null; renderHabit();};
-setInterval(()=>{if(RT) $('rtClock').textContent='⏱ 已經 '+fmtClock((Date.now()-RT.start)/1000);},1000);

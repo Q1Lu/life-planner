@@ -12,11 +12,16 @@ const pLeft=()=>P.running?Math.max(0,(P.endAt-Date.now())/1000):P.left;
 const pElapsed=()=>isUp()?(P.acc||0)+(P.running?(Date.now()-P.startAt)/1000:0):pDur(P.mode)-pLeft();
 const pStarted=()=>P.running||(isUp()?(P.acc||0)>0:P.left<pDur(P.mode));
 const pShown=()=>isUp()?pElapsed():pLeft();     // 畫面上顯示的秒數
+// 番茄鐘的「工作」可以是待辦（P.todoId = 待辦 id），也可以是習慣（'h:' + 習慣 id）
+const habitOf=id=>typeof id==='string'&&id.startsWith('h:')?db.hitems.find(x=>x.id===id.slice(2)):null;
+const pTaskTitle=id=>db.todos.find(x=>x.id===id)?.text||(habitOf(id)?'🏃 '+habitOf(id).name:'');
 const pNext=()=>P.mode==='focus'?(P.cycles%PSET.every===0?'long':'short'):'focus';
 function pLog(sec){         // 把這段專注時間記到目前的工作上
   const min=Math.round(sec/60); if(min<1) return;
-  const t=db.todos.find(x=>x.id===P.todoId);
-  db.pomos.push({id:uid(),todoId:P.todoId||'',title:t?t.text:'',date:habitDay(),min,at:Date.now(),full:sec>=pDur('focus')-1});
+  const d=habitDay(), hb=habitOf(P.todoId), first=!db.pomos.some(p=>p.todoId===P.todoId&&p.date===d);
+  db.pomos.push({id:uid(),todoId:P.todoId||'',title:pTaskTitle(P.todoId),date:d,min,at:Date.now(),full:sec>=pDur('focus')-1});
+  // 用番茄鐘做習慣：那天第一次專注完，習慣自動 +1（同一天再做幾段也只算一次）
+  if(hb&&first){hIdx=new Map(db.hdone.map(r=>[r.id,r])); setVal(d,hb,getVal(d,hb)+(+hb.step||1)); toast(`🏃 ${hb.name} +1`);}
   save();
 }
 function pStart(){
@@ -104,13 +109,17 @@ $('psBox').onchange=()=>{
   ['focus','short','long','every'].forEach(k=>PSET[k]=Math.max(1,Math.round(+$('ps_'+k).value)||PSET[k]));
   PSET.auto=$('ps_auto').checked; ls('pomoSet',JSON.stringify(PSET));
   if(!P.running) P.left=pDur(P.mode); pSave(); renderPomo();};
-const taskName=p=>db.todos.find(x=>x.id===p.todoId)?.text||p.title||'（不指定工作）';
+const taskName=p=>pTaskTitle(p.todoId)||p.title||'（不指定工作）';
 function renderPomo(){
   document.querySelectorAll('#pModeSeg .pbtn').forEach(b=>b.classList.toggle('on',b.dataset.m===P.mode));
   document.querySelectorAll('#pPeriodSeg .pbtn').forEach(b=>b.classList.toggle('on',b.dataset.p===pPeriod));
   const open=db.todos.filter(x=>!x.done||x.id===P.todoId);
-  $('pTask').innerHTML='<option value="">（不指定工作）</option>'+open.map(x=>`<option value="${x.id}">${esc(x.text)}</option>`).join('');
-  $('pTask').value=open.some(x=>x.id===P.todoId)?P.todoId:'';
+  const gname=Object.fromEntries(db.hgroups.map(g=>[g.id,g.name]));
+  const habs=[...db.hitems].sort((a,b)=>(gname[a.groupId]||'').localeCompare(gname[b.groupId]||'')||(a.order||0)-(b.order||0));
+  $('pTask').innerHTML='<option value="">（不指定工作）</option>'+
+    (open.length?'<optgroup label="✅ 待辦">'+open.map(x=>`<option value="${x.id}">${esc(x.text)}</option>`).join('')+'</optgroup>':'')+
+    (habs.length?'<optgroup label="🏃 習慣（專注完自動 +1）">'+habs.map(x=>`<option value="h:${x.id}">${esc(x.name)}</option>`).join('')+'</optgroup>':'');
+  $('pTask').value=open.some(x=>x.id===P.todoId)||habitOf(P.todoId)?P.todoId:'';
   $('pStart').textContent=P.running?'⏸ 暫停':(pStarted()?'▶ 繼續':'▶ 開始');
   $('pFinish').classList.toggle('hidden',P.mode!=='focus'||(isUp()&&!pStarted()));
   $('pUpSeg').classList.toggle('hidden',P.mode!=='focus');
@@ -152,11 +161,9 @@ function notify(msg){try{if('Notification' in window&&Notification.permission===
 function renderMini(){
   let h='';
   if(tab!=='pomo'&&tab!=='today'&&pStarted()){   // 首頁已經有番茄鐘卡片
-    const t=db.todos.find(x=>x.id===P.todoId);
-    h+=`<button class="mini" data-go="pomo" style="--c:${P.mode==='focus'?'#e5484d':'#16a34a'}">${P.mode==='focus'?'🍅':'☕'} ${fmtClock(pShown())}${P.running?'':' ⏸'}${t&&P.mode==='focus'?' · '+esc(t.text.slice(0,10)):''}</button>`;
+    const t=pTaskTitle(P.todoId);
+    h+=`<button class="mini" data-go="pomo" style="--c:${P.mode==='focus'?'#e5484d':'#16a34a'}">${P.mode==='focus'?'🍅':'☕'} ${fmtClock(pShown())}${P.running?'':' ⏸'}${t&&P.mode==='focus'?' · '+esc(t.slice(0,10)):''}</button>`;
   }
-  const hb=db.habitTimer&&db.habits.find(x=>x.id===db.habitTimer.habitId);
-  if(hb&&tab!=='habit') h+=`<button class="mini" data-go="habit" style="--c:${esc(hb.color)}">${esc(hb.icon)} ${fmtClock((Date.now()-db.habitTimer.start)/1000)}</button>`;
   $('miniTimers').innerHTML=h;
   document.title=(P.running?`${P.mode==='focus'?'🍅':'☕'} ${fmtClock(pShown())} · `:'')+'我的生活手帳';
 }

@@ -279,8 +279,8 @@ $('mpFull').onclick=()=>setWinMode('normal');
 setInterval(renderMiniPomo,500); renderMiniPomo();
 
 /* ===== 4. 提醒 ===== */
-const REM_DEF={ev:true,evLead:10,todo:true,todoLead:60,supp:true,suppT:{m:'08:30',n:'12:30',e:'20:30'},daily:true,dailyT:'21:30',move:false,moveEvery:60,moveFrom:'09:00',moveTo:'22:00'};
-const REM=Object.assign({},REM_DEF,jget('remSet')||{}); REM.suppT=Object.assign({},REM_DEF.suppT,REM.suppT);
+const REM_DEF={ev:true,evLead:10,todo:true,todoLead:60,supp:true,daily:true,dailyT:'21:30',move:false,moveEvery:60,moveFrom:'09:00',moveTo:'22:00'};
+const REM=Object.assign({},REM_DEF,jget('remSet')||{});
 const remSent=jget('remSent')||{};    // 已經提醒過的（每台裝置各自記），避免重複
 const hmNow=()=>{const d=new Date(); return pad(d.getHours())+':'+pad(d.getMinutes());};
 const inWin=(hm,mins=15)=>{const [h,m]=hm.split(':').map(Number), d=new Date(), t=new Date(d); t.setHours(h,m,0,0); return d>=t&&d-t<mins*6e4;};
@@ -305,12 +305,12 @@ function remTick(){
     if(lead&&dl-now<=lead&&dl-now>lead-15*6e4) remOnce(`td|${t.id}|${dl}|lead`,`「${t.text}」還有 ${fmtDur((dl-now)/6e4)} 截止`,'⏰ 待辦');
     if(dl<=now&&now-dl<10*6e4) remOnce(`td|${t.id}|${dl}|due`,`「${t.text}」已經到截止時間了`,'⏰ 待辦');
   }
-  if(REM.supp){
+  if(REM.supp){   // 每個習慣自己設的提醒時間：時間到、這一期還沒做完才提醒
     hIdx=new Map(db.hdone.map(r=>[r.id,r]));
-    for(const s of Object.keys(SLOTS)){
-      if(!inWin(REM.suppT[s])) continue;
-      const left=db.hitems.filter(it=>it.type==='supp'&&(it.slots||[]).includes(s)&&scheduled(it,today)&&!getVal(today,it,s));
-      if(left.length) remOnce(`sp|${today}|${s}`,`${SLOTS[s]}上該吃：${left.map(i=>i.name).join('、')}`,'💊 保健');
+    for(const it of db.hitems) for(const t of it.times||[]){
+      if(!inWin(t)||!shows(it,today)) continue;
+      const v=periodVal(today,it), T=tgt(it); if(v>=T) continue;
+      remOnce(`hb|${today}|${it.id}|${t}`,`${t}　${it.name}${T>1?`（${isPer(it)?(it.freq==='week'?'本週':'本月'):'今天'} ${v}/${T}${it.unit?' '+it.unit:''}）`:''}`,'⏰ 習慣');
     }
   }
   if(REM.daily&&inWin(REM.dailyT)){
@@ -330,7 +330,7 @@ setInterval(remTick,30e3); setTimeout(remTick,5000);
 function openRem(){
   $('rmEv').checked=REM.ev; $('rmEvLead').value=REM.evLead;
   $('rmTodo').checked=REM.todo; $('rmLead').value=REM.todoLead;
-  $('rmSupp').checked=REM.supp; ['m','n','e'].forEach(s=>$('rmS_'+s).value=REM.suppT[s]);
+  $('rmSupp').checked=REM.supp;
   $('rmDaily').checked=REM.daily; $('rmDailyT').value=REM.dailyT;
   $('rmMove').checked=REM.move; $('rmEvery').value=REM.moveEvery; $('rmFrom').value=REM.moveFrom; $('rmTo').value=REM.moveTo;
   $('rmNote').textContent=inApp()?(canNotify()?'✅ 通知已開啟。App 開著（或縮到右下角工作列）時才會提醒。':'⚠️ 還沒有允許通知，按下面的「允許通知」。'):'💡 系統通知只在電腦的 Claude App 版有。這裡（手機、瀏覽器）只有開著畫面時會跳出提示。';
@@ -344,7 +344,6 @@ $('rmPerm').onclick=async()=>{await $('permAsk').onclick(); openRem();};
 $('rmTest').onclick=()=>notify('這是測試通知，提醒會長這樣','📒 生活手帳');
 $('rmForm').onchange=()=>{
   Object.assign(REM,{ev:$('rmEv').checked,evLead:Math.max(0,+$('rmEvLead').value||0),todo:$('rmTodo').checked,todoLead:Math.max(0,+$('rmLead').value||0),supp:$('rmSupp').checked,
-    suppT:{m:$('rmS_m').value||REM.suppT.m,n:$('rmS_n').value||REM.suppT.n,e:$('rmS_e').value||REM.suppT.e},
     daily:$('rmDaily').checked,dailyT:$('rmDailyT').value||REM.dailyT,
     move:$('rmMove').checked,moveEvery:Math.max(15,+$('rmEvery').value||60),moveFrom:$('rmFrom').value||'09:00',moveTo:$('rmTo').value||'22:00'});
   ls('remSet',JSON.stringify(REM));
@@ -358,7 +357,7 @@ function weekFacts(){
   L.push(`期間：${from} 到 ${t}（今天）`);
   const ds=days.map(d=>{const s=dayStat(d); return `${d.slice(5)} ${s.done}/${s.total}`;});
   L.push('每日任務完成（完成/總數）：'+ds.join('、'));
-  const items=db.hitems.map(it=>{let sc=0,ok=0; days.forEach(d=>{if(scheduled(it,d)){sc++; if(isDone(d,it)) ok++;}}); return sc?`${it.name} ${ok}/${sc}`:'';}).filter(Boolean);
+  const items=db.hitems.map(it=>{if(isPer(it)) return `${it.name}（${freqLabel(it)}）做了 ${days.reduce((s,d)=>s+getVal(d,it),0)} 次`; let sc=0,ok=0; days.forEach(d=>{if(shows(it,d)){sc++; if(isDone(d,it)) ok++;}}); return sc?`${it.name} ${ok}/${sc} 天`:'';}).filter(Boolean);
   if(items.length) L.push('各項任務本週完成次數：'+items.join('、'));
   const pm=db.pomos.filter(p=>inR(p.date)), byT={}; pm.forEach(p=>{const k=taskName(p); byT[k]=(byT[k]||0)+p.min;});
   L.push(`番茄鐘專注：共 ${fmtDur(pm.reduce((s,p)=>s+p.min,0))}`+(pm.length?'；'+Object.entries(byT).sort((a,b)=>b[1]-a[1]).slice(0,8).map(([k,v])=>`${k} ${fmtDur(v)}`).join('、'):''));
@@ -366,8 +365,6 @@ function weekFacts(){
   L.push(`本週完成的待辦（${done.length}）：`+(done.slice(0,15).join('、')||'無'));
   const now=Date.now(), open=db.todos.filter(x=>!x.done), over=open.filter(x=>deadline(x)&&deadline(x)<now), soon=open.filter(x=>{const d=deadline(x); return d&&d>=now&&d-now<7*864e5;});
   L.push(`還沒完成的待辦 ${open.length} 項；已逾期：${over.map(x=>x.text).join('、')||'無'}；7 天內要截止：${soon.map(x=>`${x.text}（${x.due}）`).join('、')||'無'}`);
-  const hl=db.habitLogs.filter(l=>inR(l.date)), byH={}; hl.forEach(l=>{const h=db.habits.find(x=>x.id===l.habitId); const k=h?h.name:'其他'; byH[k]=(byH[k]||0)+l.min;});
-  if(hl.length) L.push('計時習慣：'+Object.entries(byH).map(([k,v])=>`${k} ${fmtDur(v)}`).join('、'));
   const mn=db.money.filter(x=>inR(x.date)), exp=mn.filter(x=>x.type==='exp'), byC={}; exp.forEach(x=>byC[x.cat]=(byC[x.cat]||0)+x.amt);
   if(mn.length) L.push(`記帳：支出 ${money(exp.reduce((s,x)=>s+x.amt,0))}、收入 ${money(mn.filter(x=>x.type==='inc').reduce((s,x)=>s+x.amt,0))}；支出分類：`+Object.entries(byC).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`${k} ${money(v)}`).join('、'));
   const ws=weightSeries().filter(p=>p[0]>=addDays(t,-13));

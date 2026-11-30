@@ -1,10 +1,10 @@
 /* ---------- 今天（首頁）：番茄鐘、今天的待辦和行程、今日任務進度、今天花費 ---------- */
 const TDY_MAX=8;                       // 首頁最多列幾項待辦，其他到「全部」看
 function tdyPomo(){
-  const t=db.todos.find(x=>x.id===P.todoId), focus=P.mode==='focus';
+  const t=pTaskTitle(P.todoId), focus=P.mode==='focus';
   $('tpMode').textContent=PLABEL[P.mode]+(P.running?' 中':pStarted()?'（暫停）':'');
   $('tpTime').textContent=fmtClock(pShown());
-  $('tpTask').textContent=focus?(t?'正在做：'+t.text:'按待辦旁邊的 🍅 就能直接開始專注'):'休息一下，喝口水吧';
+  $('tpTask').textContent=focus?(t?'正在做：'+t:'按待辦旁邊的 🍅 就能直接開始專注'):'休息一下，喝口水吧';
   $('tpStart').textContent=P.running?'⏸ 暫停':(pStarted()?'▶ 繼續':'▶ 開始');
   $('tdyPomo').style.setProperty('--c',focus?'#e5484d':'#16a34a');
   $('tdyPomo').classList.toggle('on',P.running);
