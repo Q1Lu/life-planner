@@ -8,32 +8,23 @@
 <!-- 動態島（App 的動態島模式才看得到） -->
 <div id="island">
   <div class="is-pill" id="isPill"></div>
-  <div class="is-body" id="isBody">
-    <div class="is-tabs" id="isTabs"></div>
-    <div class="is-pane" data-pane="today">
-      <div class="is-ev" id="isEv"></div>
-      <div class="is-h">✅ 今天的待辦</div>
-      <ul class="is-list" id="isTodo"></ul>
-      <form class="is-add" id="isAdd"><input id="isAddText" placeholder="＋ 新增今天的待辦，按 Enter" autocomplete="off"></form>
-      <div class="is-h">🏃 習慣 <span class="is-dim">按一下 +1，右鍵 −1</span></div>
-      <div class="is-chips" id="isHab"></div>
+  <div class="is-card" id="isCard">
+    <div class="is-head"><b id="isTitle"></b><span class="is-headr" id="isHeadR"></span></div>
+    <div class="is-stage">
+      <button class="is-arrow l" data-is="prev" title="上一頁">‹</button>
+      <div class="is-pane" data-pane="today"><div class="is-col l" id="isTdL"></div><div class="is-col r"><ul class="is-list" id="isTodo"></ul><form id="isAdd"><input id="isAddText" class="is-in" placeholder="＋ 新增今天的待辦" autocomplete="off"></form></div></div>
+      <div class="is-pane" data-pane="focus"><div class="is-col l" id="isFcL"></div><div class="is-col r" id="isFcR"></div></div>
+      <div class="is-pane" data-pane="water"><div class="is-col l" id="isWaL"></div><div class="is-col r c" id="isWaR"></div></div>
+      <div class="is-pane" data-pane="habit"><div class="is-chips" id="isHab"></div></div>
+      <div class="is-pane col" data-pane="ask"><form id="isAsk"><input id="isAskText" class="is-in" placeholder="問 Claude；算式結尾打 = 直接算" autocomplete="off"></form><div id="isAns"></div></div>
+      <div class="is-pane" data-pane="shelf" id="isShelf"></div>
+      <div class="is-pane col" data-pane="clock" id="isClk"></div>
+      <button class="is-arrow r" data-is="next" title="下一頁">›</button>
     </div>
-    <div class="is-pane" data-pane="focus">
-      <div class="is-row" id="isPomo"></div>
-      <div class="is-chips" id="isPModes"></div>
-      <div class="is-h">要專注在哪一項？</div>
-      <ul class="is-list" id="isPTodo"></ul>
-    </div>
-    <div class="is-pane" data-pane="water" id="isWater"></div>
-    <div class="is-pane" data-pane="ask">
-      <form class="is-add" id="isAsk"><input id="isAskText" placeholder="問 Claude；算式結尾打 = 直接算" autocomplete="off"></form>
-      <div class="is-ans" id="isAns"></div>
-    </div>
-    <div class="is-pane" data-pane="shelf" id="isShelf"></div>
-    <div class="is-pane" data-pane="clock" id="isClock"></div>
-    <div class="is-foot"><button data-is="full" class="is-link">⤢ 打開完整的生活手帳</button></div>
+    <div class="is-dock" id="isDock"></div>
   </div>
 </div>
+<div id="isSet"><nav id="isSetNav"></nav><main id="isSetMain"></main></div>
 
 <!-- 確認／提示 -->
 <div class="modal-bg hidden" id="askModal">
