@@ -122,13 +122,14 @@ button.btn.danger{background:var(--red)}
 #island button:focus-visible,#island input:focus-visible{outline:2px solid #6d5dfc;outline-offset:1px}
 /* 動態島的設定視窗 */
 #isSet{position:fixed;inset:0;background:#1c1c1e;color:#f5f5f7;font-size:13px;border-radius:12px;overflow:hidden;border:1px solid #2c2c2e;box-sizing:border-box}
-#isSetNav{width:190px;flex:none;background:#161618;padding:30px 8px 10px;overflow-y:auto;position:relative;display:flex;flex-direction:column;gap:2px}
-.st-close{position:absolute;top:10px;left:12px;width:12px;height:12px;border-radius:50%;border:0;background:#ff5f57;cursor:pointer;padding:0}
+#isSetNav{width:190px;flex:none;background:#161618;padding:14px 8px 10px;overflow-y:auto;position:relative;display:flex;flex-direction:column;gap:2px}
+.st-close{position:absolute;top:12px;right:14px;width:28px;height:28px;border-radius:50%;border:0;background:#2c2c2e;color:#aeaeb2;font-size:13px;cursor:pointer;padding:0;z-index:2}
+.st-close:hover{background:#ff453a;color:#fff}
 .st-nav{display:flex;align-items:center;gap:10px;border:0;background:none;color:#e5e5ea;font-size:13px;padding:6px 8px;border-radius:7px;cursor:pointer;text-align:left}
 .st-nav:hover{background:#232326}
 .st-nav.on{background:#2c2c2e}
 .st-ic{width:22px;height:22px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;font-size:12px;flex:none}
-#isSetMain{flex:1;overflow-y:auto;padding:22px 24px}
+#isSetMain{flex:1;overflow-y:auto;padding:22px 24px;position:relative}
 #isSetMain h2{margin:0 0 14px;font-size:20px}
 .st-h{font-size:11.5px;color:#8e8e93;margin:14px 0 6px 2px}
 .st-grp{background:#2c2c2e;border-radius:10px;overflow:hidden}
@@ -170,3 +171,19 @@ button.btn.danger{background:var(--red)}
 .st-mv{border:0;background:#3a3a3c;color:#fff;border-radius:6px;width:24px;height:22px;cursor:pointer;font-size:11px;padding:0;flex:none}
 .st-mv:disabled{opacity:.3;cursor:default}
 .st-about{text-align:center;padding:10px 0 4px;display:flex;flex-direction:column;align-items:center;gap:4px}
+/* 毛玻璃：半透明的深色玻璃、細白邊、上緣的光澤（Windows 不能模糊桌面，視窗透明時才看得到後面） */
+.is-glass .is-card,.is-glass .is-pill{position:relative;background:linear-gradient(180deg,rgba(62,62,78,var(--ga,.75)) 0%,rgba(22,22,30,var(--ga,.75)) 55%,rgba(12,12,18,var(--ga,.75)) 100%);-webkit-backdrop-filter:blur(28px) saturate(1.7);backdrop-filter:blur(28px) saturate(1.7);box-shadow:inset 0 1px 0 rgba(255,255,255,.16),inset 0 0 0 1px rgba(255,255,255,.07),0 12px 32px rgba(0,0,0,.45)}
+.is-glass .is-card::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:radial-gradient(120% 60% at 50% -10%,rgba(255,255,255,.10),transparent 60%)}
+.is-glass .is-card>*{position:relative}
+.is-glass .is-zone,.is-glass .is-in,.is-glass .is-a,.is-glass .is-seg,.is-glass .is-sitem,.is-glass .is-pill-btn{background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.08)}
+.is-glass .is-btn{background:rgba(255,255,255,.12)}
+.is-glass .is-btn.is-pri{background:#6d5dfc}
+.is-glass .is-pill-btn.blue{background:rgba(59,130,246,.45)}
+.is-glass .is-chip{background:rgba(255,255,255,.10)}
+.is-glass .is-chip.done{background:rgba(34,197,94,.30)}
+.is-glass .is-col.r{border-left-color:rgba(255,255,255,.10)}
+/* 邊緣圓角：四個角都圓，貼齊上緣時上面的角小一點 */
+.is-card{border-radius:14px 14px 28px 28px}
+.is-pill{border-radius:10px 10px 18px 18px}
+.is-float .is-card{border-radius:26px}
+.is-float .is-pill{border-radius:17px}

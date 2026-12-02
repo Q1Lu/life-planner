@@ -176,7 +176,7 @@ function drawIcon(size=256,mono=false){
 // 平常只看得到中間的小膠囊，其他透明的地方滑鼠會直接穿過去，點得到後面的視窗。
 const ISL={w:460,h:560};
 const WIN={normal:{width:1280,height:860,minWidth:420,minHeight:520},
-  island:{frame:false,transparent:true,alwaysOnTop:true,dragHeight:0,movable:false,resizable:false,minimizable:false,maximizable:false,fullscreenable:false,hasShadow:false,roundedCorners:false,width:ISL.w,height:ISL.h}};
+  island:{frame:false,transparent:true,alwaysOnTop:true,dragHeight:0,movable:false,resizable:false,minimizable:false,maximizable:false,fullscreenable:false,hasShadow:false,roundedCorners:true,width:ISL.w,height:ISL.h}};
 if(ls('winMode')==='mini') ls('winMode','island');          // 舊的迷你模式直接換成動態島
 let winMode=ls('winMode')==='island'?'island':'normal';
 async function applyWindow(){
@@ -279,7 +279,7 @@ $('miniBtn').onclick=()=>setWinMode('island');
    視窗大小永遠剛好等於看得到的東西，不會擋住後面的視窗 */
 const IS_PAGES=[['today','📋','今天'],['focus','🍅','專注'],['water','💧','喝水'],['habit','🏃','習慣'],['ask','💬','問答'],['shelf','📥','架子'],['clock','🕐','時鐘']];
 const ISET=Object.assign({size:'100',mini:false,date:true,ring:'habit',screen:'cursor',style:'classic',open:'hover',icons:true,speed:'normal',
-  askKey:true,askCtx:true,shelfMax:30,batWarn:true,flash:true,sound:true,pages:null},jget('isSet')||{});
+  glass:true,tint:40,askKey:true,askCtx:true,shelfMax:30,batWarn:true,flash:true,sound:true,pages:null},jget('isSet')||{});
 if(!Array.isArray(ISET.pages)) ISET.pages=IS_PAGES.map(p=>({k:p[0],on:true}));
 ISET.pages=ISET.pages.filter(x=>IS_PAGES.some(p=>p[0]===x.k));
 for(const p of IS_PAGES) if(!ISET.pages.some(x=>x.k===p[0])) ISET.pages.push({k:p[0],on:true});
@@ -299,6 +299,8 @@ function applyLook(){
   r.style.setProperty('--isd',ISET.speed==='fast'?'.12s':'.22s');
   r.classList.toggle('is-float',ISET.style==='floating');
   r.classList.toggle('is-noicons',!ISET.icons);
+  r.classList.toggle('is-glass',!!ISET.glass);
+  r.style.setProperty('--ga',(.7+Math.min(100,Math.max(0,ISET.tint))/100*.3).toFixed(2));   // 色調越高越不透明
 }
 applyLook();
 
@@ -704,6 +706,7 @@ function stSection(s){
       +stGrp('動態島要在哪個螢幕',`<div class="st-screens"><button class="st-scr${ISET.screen==='cursor'?' on':''}" data-seg="i.screen" data-v="cursor"><b>🖱</b><div>滑鼠所在的螢幕</div><div class="st-sub">打開 App 時決定</div></button>${isDisps.map((d,i)=>`<button class="st-scr${String(ISET.screen)===String(d.id)?' on':''}" data-seg="i.screen" data-v="${d.id}"><b>${i+1}</b><div>${d.bounds.width}×${d.bounds.height}</div><div class="st-sub">${d.bounds.x===0&&d.bounds.y===0?'主螢幕':isEsc(d.label||'')}</div></button>`).join('')}</div>`);
     case 'pages': return `<div class="st-sub" style="margin:0 0 10px">動態島依照這個順序顯示分頁，用 ↑↓ 調整順序。</div>`+stGrp('',ISET.pages.map((p,i)=>{const [,ic,n]=pageInfo(p.k); return `<div class="st-row"><span class="st-idx">${p.on?i+1:''}</span><span class="st-pg">${ic}</span><div class="grow${p.on?'':' st-off'}">${n}</div><button class="st-mv" data-st="up" data-id="${p.k}"${i?'':' disabled'}>↑</button><button class="st-mv" data-st="down" data-id="${p.k}"${i<ISET.pages.length-1?'':' disabled'}>↓</button><label class="st-sw"><input type="checkbox" data-pg="${p.k}"${p.on?' checked':''}><i></i></label></div>`;}).join(''));
     case 'look': return stGrp('樣式',`<div class="st-cards two">${[['classic','經典','貼齊螢幕上緣'],['floating','浮動','離上緣一點點，四個角都是圓的']].map(([v,t,sub])=>`<button class="st-card${ISET.style===v?' on':''}" data-seg="i.style" data-v="${v}"><div class="st-prev ${v}"><span>● 10:08</span></div><b>${t}</b><div class="st-sub">${sub}</div></button>`).join('')}</div>`)
+      +stGrp('毛玻璃',stSw('i.glass',ISET.glass,'毛玻璃','半透明的玻璃質感、細白邊和光澤')+stNum('i.tint',ISET.tint,'玻璃色調','%',0,100,10,'越高越暗、越不透明'))
       +stGrp('展開',stSeg('i.open',ISET.open,[['hover','滑鼠移上去'],['click','點一下']],'怎麼展開動態島')+stSw('i.icons',ISET.icons,'分頁圖示','卡片下面顯示分頁的圖示；關掉的話只顯示小圓點'))
       +stGrp('動畫',stSeg('i.speed',ISET.speed,[['normal','一般'],['fast','快']],'展開的速度'));
     case 'ask': return stGrp('問答',stSw('i.askKey',ISET.askKey,'Alt+Shift+Space 叫出問答','在任何程式裡按都可以；需要允許「全域快捷鍵」')+stSw('i.askCtx',ISET.askCtx,'讓 Claude 看今天的待辦和行程','問「今天先做哪一項？」這類問題時比較準'))
@@ -735,8 +738,8 @@ function stSection(s){
 function renderSettings(){
   const a=document.activeElement; if(a?.closest?.('#isSet')&&/INPUT|SELECT/.test(a.tagName)&&a.type!=='checkbox') return;
   const [,,name]=ST_SEC.find(x=>x[0]===isSetSec);
-  isH('isSetNav',`<button class="st-close" data-st="close" title="關閉（Esc）"></button>`+ST_SEC.map(([k,ic,n,c])=>`<button class="st-nav${k===isSetSec?' on':''}" data-st="sec" data-id="${k}"><span class="st-ic" style="background:${c}">${ic}</span>${n}</button>`).join(''));
-  isH('isSetMain',`<h2>${name}</h2>${stSection(isSetSec)}`);
+  isH('isSetNav',ST_SEC.map(([k,ic,n,c])=>`<button class="st-nav${k===isSetSec?' on':''}" data-st="sec" data-id="${k}"><span class="st-ic" style="background:${c}">${ic}</span>${n}</button>`).join(''));
+  isH('isSetMain',`<button class="st-close" data-st="close" title="關閉（Esc）">✕</button><h2>${name}</h2>${stSection(isSetSec)}`);
 }
 const ST_OBJ=()=>({i:[ISET,isetSave],w:[WAT,watSave],p:[PSET,()=>{pSaveSet(); if(!P.running&&!pStarted()) pSetMode(P.mode);}],r:[REM,()=>ls('remSet',JSON.stringify(REM))]});
 function stApply(k,v){
