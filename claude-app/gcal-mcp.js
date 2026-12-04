@@ -60,7 +60,7 @@ async function gListEvents(cal,s,e){
   for(let i=0;i<6;i++){   // 一頁最多 250 筆，最多讀 6 頁
     const d=await gCall('list_events',{calendarId:cal.id,startTime:localIso(s),endTime:localIso(e),orderBy:'startTime',pageSize:250,...(pageToken?{pageToken}:{})});
     if(d.accessRole){cal.role=d.accessRole;}
-    out.push(...(d.events||[]).filter(x=>x.status!=='cancelled'&&x.start).map(x=>fromG(x,cal)));
+    out.push(...(d.events||[]).filter(x=>x.status!=='cancelled'&&x.start&&!(x.description||'').includes('#生活手帳提醒')).map(x=>fromG(x,cal)));   // 手機提醒用的事件不顯示
     pageToken=d.nextPageToken; if(!pageToken) break;
   }
   return out;

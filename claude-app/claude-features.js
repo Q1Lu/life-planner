@@ -711,7 +711,8 @@ function stSection(s){
       +stGrp('動畫',stSeg('i.speed',ISET.speed,[['normal','一般'],['fast','快']],'展開的速度'));
     case 'ask': return stGrp('問答',stSw('i.askKey',ISET.askKey,'Alt+Shift+Space 叫出問答','在任何程式裡按都可以；需要允許「全域快捷鍵」')+stSw('i.askCtx',ISET.askCtx,'讓 Claude 看今天的待辦和行程','問「今天先做哪一項？」這類問題時比較準'))
       +stGrp('',stRow('算式','結尾打 = 就直接在電腦上算，例如 (120+80)*1.05 =',''));
-    case 'todo': return stGrp('提醒',stSw('r.ev',REM.ev,'行程開始前提醒','本機和 Google 日曆的行程')+stNum('r.evLead',REM.evLead,'提前','分鐘',0,180)
+    case 'todo': return stGrp('手機',stSw('r.phone',REM.phone,'同時提醒手機','寫進 Google 日曆，手機的日曆 App 會準時跳通知；做完了會自動刪掉'))
+      +stGrp('提醒',stSw('r.ev',REM.ev,'行程開始前提醒','本機和 Google 日曆的行程')+stNum('r.evLead',REM.evLead,'提前','分鐘',0,180)
         +stSw('r.todo',REM.todo,'待辦截止前提醒')+stNum('r.todoLead',REM.todoLead,'提前','分鐘',0,1440,5)
         +stSw('r.supp',REM.supp,'習慣的提醒時間','每個習慣自己設定的時間到了、還沒做完才提醒')
         +stSw('r.daily',REM.daily,'晚上檢查今日任務')+stTime('r.dailyT',REM.dailyT,'時間'))
@@ -749,6 +750,7 @@ function stApply(k,v){
   obj[f]=v; saveFn();
   if(k==='i.screen') isPlace();
   if(k==='i.askKey') setupIslandKeys();
+  if(o==='r'){if(REM.phone) phSync(true); else phClear();}
   applyLook(); renderSettings();
 }
 $('isSet').addEventListener('click',e=>{
@@ -782,7 +784,7 @@ $('isSet').addEventListener('submit',e=>{
 });
 
 /* ===== 4. 提醒 ===== */
-const REM_DEF={ev:true,evLead:10,todo:true,todoLead:60,supp:true,daily:true,dailyT:'21:30',move:false,moveEvery:60,moveFrom:'09:00',moveTo:'22:00'};
+const REM_DEF={phone:true,ev:true,evLead:10,todo:true,todoLead:60,supp:true,daily:true,dailyT:'21:30',move:false,moveEvery:60,moveFrom:'09:00',moveTo:'22:00'};
 const REM=Object.assign({},REM_DEF,jget('remSet')||{});
 const remSent=jget('remSent')||{};    // 已經提醒過的（每台裝置各自記），避免重複
 const hmNow=()=>{const d=new Date(); return pad(d.getHours())+':'+pad(d.getMinutes());};
@@ -831,6 +833,7 @@ function remTick(){
 }
 setInterval(remTick,30e3); setTimeout(remTick,5000);
 function openRem(){
+  $('rmPhone').checked=REM.phone; phNote();
   $('rmEv').checked=REM.ev; $('rmEvLead').value=REM.evLead;
   $('rmTodo').checked=REM.todo; $('rmLead').value=REM.todoLead;
   $('rmSupp').checked=REM.supp;
@@ -848,9 +851,97 @@ $('rmTest').onclick=()=>notify('這是測試通知，提醒會長這樣','📒 �
 $('rmForm').onchange=()=>{
   Object.assign(REM,{ev:$('rmEv').checked,evLead:Math.max(0,+$('rmEvLead').value||0),todo:$('rmTodo').checked,todoLead:Math.max(0,+$('rmLead').value||0),supp:$('rmSupp').checked,
     daily:$('rmDaily').checked,dailyT:$('rmDailyT').value||REM.dailyT,
-    move:$('rmMove').checked,moveEvery:Math.max(15,+$('rmEvery').value||60),moveFrom:$('rmFrom').value||'09:00',moveTo:$('rmTo').value||'22:00'});
+    phone:$('rmPhone').checked,move:$('rmMove').checked,moveEvery:Math.max(15,+$('rmEvery').value||60),moveFrom:$('rmFrom').value||'09:00',moveTo:$('rmTo').value||'22:00'});
   ls('remSet',JSON.stringify(REM));
+  if(REM.phone) phSync(true); else phClear(); phNote();
 };
+
+/* ===== 4b. 📱 手機提醒：把接下來 3 天的提醒寫進 Google 日曆，手機的日曆 App（例如 Samsung 日曆）會準時跳通知 =====
+   - 每個提醒是一個 5 分鐘、「空閒」的事件，備註裡有 #生活手帳提醒 key=…，App 的行事曆不會顯示它們
+   - 做完了（待辦勾掉、習慣達成、今日任務完成）就自動刪掉，手機就不會響
+   - 有一個叫「生活手帳提醒」的 Google 日曆就寫到那裡（可以單獨隱藏），沒有就寫到主要日曆
+   - 兩台電腦都開著也沒關係：用 key 對照，不會重複；只有標題或內容變了才重建 */
+const PH_TAG='#生活手帳提醒', PH_CAL_NAME='生活手帳提醒';
+const PH={busy:false,hash:'',full:0,n:0,at:0,err:''};
+const phDev=()=>{let d=ls('devId'); if(!d){d=uid(); ls('devId',d);} return d;};
+function phCal(){const c=G.cals.find(c=>c.name===PH_CAL_NAME&&canWrite(c)); return c?.id||G.cals.find(c=>c.primary)?.id||'primary';}
+const phFmt=ms=>{const d=new Date(ms); return `${d.getMonth()+1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;};
+function phWanted(){
+  const out=new Map(), now=Date.now(), end=new Date(); end.setDate(end.getDate()+2); end.setHours(23,59,59,999);
+  const add=(key,at,title)=>{at=Math.floor(at/6e4)*6e4; if(at>now+60e3&&at<=end.getTime()) out.set(key,{key,at,title:title.slice(0,120)});};
+  const days=[0,1,2].map(i=>{const d=new Date(); d.setDate(d.getDate()+i); return ymd(d);});
+  // 標題只用同步的資料（不含各台電腦自己的「提前幾分鐘」），兩台電腦算出來才會一樣
+  if(REM.todo) for(const t of db.todos){
+    if(t.done||!t.due||!t.dueTime) continue;          // 沒有時間的待辦不在半夜叫你
+    const dl=deadline(t);
+    if(REM.todoLead) add(`td|${t.id}|${dl}|pre`,dl-REM.todoLead*6e4,`⏰「${t.text}」快截止了（${phFmt(dl)}）`);
+    add(`td|${t.id}|${dl}|due`,dl,`⏰「${t.text}」到截止時間了`);
+  }
+  if(REM.ev) for(const ds of days) for(const ev of eventsOn(ds)){
+    if(!ev.start||ev.google) continue;                 // Google 日曆的行程本來就有自己的提醒
+    const st=new Date(`${ds}T${ev.start}:00`).getTime();
+    add(`ev|${ev.id}|${st}`,st-REM.evLead*6e4,`📅 ${ev.start}「${ev.title}」快開始了`);
+  }
+  if(REM.supp){
+    hIdx=new Map(db.hdone.map(r=>[r.id,r]));
+    for(const ds of days) for(const it of db.hitems) for(const t of it.times||[]){
+      if(!started(it,ds)||!shows(it,ds)) continue;
+      const v=periodVal(ds,it), T=tgt(it); if(v>=T) continue;
+      add(`hb|${ds}|${it.id}|${t}`,new Date(`${ds}T${t}:00`).getTime(),`⏰ ${it.name}${T>1?`（${isPer(it)?(it.freq==='week'?'本週':'本月'):'今天'} ${v}/${T}${it.unit?' '+it.unit:''}）`:''}`);
+    }
+  }
+  if(REM.daily) for(const ds of days){
+    const st=dayStat(ds); if(!st.total||st.done>=st.total) continue;
+    add(`dy|${ds}`,new Date(`${ds}T${REM.dailyT}:00`).getTime(),ds===habitDay()?`🏃 今天還有 ${st.total-st.done} 項任務沒完成（${st.done}/${st.total}）`:'🏃 看一下今天的任務做完了沒');
+  }
+  if(P.running&&!isUp()) add(`po|${phDev()}|${P.endAt}`,P.endAt,P.mode==='focus'?'🍅 專注時間到了，休息一下':'🍅 休息結束，回來專注吧');
+  return out;
+}
+async function phSync(force,clear){
+  if(!(REM.phone||clear)||!gReady()||PH.busy) return;
+  const want=clear?new Map():phWanted(), hash=[...want.values()].map(w=>w.key+'\t'+w.title).sort().join('\n');
+  if(!force&&hash===PH.hash&&Date.now()-PH.full<30*6e4) return;   // 沒變就半小時才重新對一次（抓另一台電腦的變動）
+  PH.busy=true;
+  try{
+    const cal=phCal(), s=new Date(), e=new Date(); e.setDate(e.getDate()+3); e.setHours(0,0,0,0);
+    const have=[]; let pageToken;
+    for(let i=0;i<4;i++){
+      const d=await gCall('list_events',{calendarId:cal,startTime:localIso(s),endTime:localIso(e),pageSize:250,...(pageToken?{pageToken}:{})});
+      for(const x of d.events||[]){
+        const m=(x.description||'').match(/#生活手帳提醒 key=(\S+)/);
+        if(m&&x.status!=='cancelled'&&x.start?.dateTime) have.push({id:x.id,key:m[1],title:x.summary||'',at:new Date(x.start.dateTime).getTime()});
+      }
+      pageToken=d.nextPageToken; if(!pageToken) break;
+    }
+    const seen=new Set(), del=[], me=phDev(), soon=Date.now()+60e3;
+    for(const h of have){
+      if(h.at<=soon){seen.add(h.key); continue;}                                   // 快響或已經過去的不動
+      const w=want.get(h.key);
+      if(h.key.startsWith('po|')&&!h.key.startsWith(`po|${me}|`)){seen.add(h.key); continue;}   // 別台電腦的番茄鐘
+      if(!w||seen.has(h.key)||h.title!==w.title||(force&&Math.abs(h.at-w.at)>30e3)){del.push(h); continue;}
+      seen.add(h.key);
+    }
+    const add=[...want.values()].filter(w=>!seen.has(w.key));
+    for(const h of del) await gCall('delete_event',{calendarId:cal,eventId:h.id,notificationLevel:'NONE'}).catch(()=>{});
+    for(const w of add) await gCall('create_event',{calendarId:cal,summary:w.title,startTime:localIso(new Date(w.at)),endTime:localIso(new Date(w.at+5*6e4)),
+      description:`${PH_TAG} key=${w.key}\n由生活手帳自動建立；做完了會自動刪掉。`,overrideReminders:[{method:'popup',minutes:0}],
+      availability:'AVAILABILITY_FREE',colorId:'8',notificationLevel:'NONE'});
+    Object.assign(PH,{hash,full:Date.now(),n:want.size,at:Date.now(),err:''});
+  }catch(err){PH.err=gErrMsg(err); PH.hash='';}
+  PH.busy=false; phNote();
+}
+// 關掉時把還沒響的提醒都刪掉
+const phClear=()=>phSync(true,true);
+function phNote(){
+  const n=$('rmPhoneNote'); if(!n) return;
+  n.textContent=!REM.phone?'寫進 Google 日曆，手機的日曆 App 會準時跳通知（手機要同步這個 Google 帳號的日曆）。'
+    :!gReady()?'⚠️ 要先在「行事曆」連接 Google 日曆才能用。'
+    :PH.err?'⚠️ '+PH.err
+    :PH.at?`✅ 已同步 ${PH.n} 個接下來 3 天的提醒到「${G.cals.find(c=>c.id===phCal())?.name||'Google 日曆'}」（${pad(new Date(PH.at).getHours())}:${pad(new Date(PH.at).getMinutes())}）`
+    :'⏳ 同步中…';
+}
+setInterval(()=>phSync(false),60e3); setTimeout(()=>phSync(false),15e3);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden) phSync(false);});
 
 /* ===== 5. 🤖 每週回顧 ===== */
 function weekFacts(){
