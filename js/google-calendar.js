@@ -95,7 +95,7 @@ async function gSync(force){
     const q=new URLSearchParams({singleEvents:'true',orderBy:'startTime',maxResults:'2500',timeMin:s.toISOString(),timeMax:e.toISOString()});
     const lists=await Promise.all(G.cals.filter(c=>G.show.includes(c.id)).map(async cal=>{
       const d=await gApi(evPath(cal.id)+'?'+q);
-      return (d.items||[]).filter(x=>x.status!=='cancelled').map(it=>fromG(it,cal));
+      return (d.items||[]).filter(x=>x.status!=='cancelled'&&!(x.description||'').includes('#生活手帳提醒')).map(it=>fromG(it,cal));   // 手機提醒用的事件不顯示
     }));
     G.events=lists.flat(); G.err='';
   }catch(err){G.err=err.message;}
@@ -144,3 +144,18 @@ $('gUpload').onclick=async()=>{
   save(); alert(`已上傳 ${ok} 筆`); await gSync(true); gStatus();};
 setInterval(()=>{if(gReady()&&!document.hidden) gSync(true); else gStatus();},5*60e3);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&gReady()) gSync(true)});
+// 手機提醒（js/reminders.js）用：讀、建、刪原始的事件
+const gErrMsg=e=>e?.message||String(e);
+async function gPhList(cal,s,e){
+  const out=[]; let pageToken;
+  for(let i=0;i<4;i++){
+    const q=new URLSearchParams({singleEvents:'true',maxResults:'250',timeMin:s.toISOString(),timeMax:e.toISOString(),...(pageToken?{pageToken}:{})});
+    const d=await gApi(evPath(cal)+'?'+q); out.push(...(d.items||[]));
+    pageToken=d.nextPageToken; if(!pageToken) break;
+  }
+  return out;
+}
+const gPhCreate=(cal,w)=>gApi(evPath(cal),'POST',{summary:w.title,description:w.desc,
+  start:{dateTime:new Date(w.at).toISOString()},end:{dateTime:new Date(w.at+5*6e4).toISOString()},
+  reminders:{useDefault:false,overrides:[{method:'popup',minutes:0}]},transparency:'transparent',colorId:'8'});
+const gPhDelete=(cal,id)=>gApi(evPath(cal,id),'DELETE');

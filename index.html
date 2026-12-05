@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>我的生活手帳</title>
 <script>/* 先套用深淺色，避免畫面閃一下 */try{var t=localStorage.getItem('theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}</script>
-<link rel="stylesheet" href="css/style.css?v=202611301900">
+<link rel="stylesheet" href="css/style.css?v=202612041700">
 </head>
 <body>
 <header>
@@ -195,6 +195,7 @@
     <div class="card"><h2>段位一覽</h2><div id="rkTiers"></div></div>
     <div class="card"><h2>⚙️ 設定與同步</h2>
       <div class="set-btns">
+  <button class="ghost" id="remBtn" title="提醒設定：待辦截止、保健品、今日任務、喝水伸展">🔔 提醒</button>
   <button class="ghost" id="themeBtn" title="切換深色／淺色模式"></button>
   <button class="ghost" id="gBtn">🔗 連接 Google 日曆</button>
   <button class="ghost" id="exportBtn" title="匯出備份">📤 匯出備份</button>
@@ -489,6 +490,43 @@
   </form>
 </div>
 
+<!-- 提醒設定 -->
+<div class="modal-bg hidden" id="rmModal">
+  <form class="modal" id="rmForm" onsubmit="return false" style="max-width:460px">
+    <h2>🔔 提醒</h2>
+    <div class="muted small" id="rmNote" style="line-height:1.6"></div>
+    <div class="rm-sec">
+      <label class="rm-ck"><input type="checkbox" id="rmPhone"> 📱 同時提醒手機</label>
+      <div class="muted small" id="rmPhoneNote" style="line-height:1.6"></div>
+    </div>
+    <div class="rm-sec">
+      <label class="rm-ck"><input type="checkbox" id="rmEv"> 📅 行程快開始</label>
+      <div class="row small">開始前 <input type="number" id="rmEvLead" min="0" max="240" style="width:76px"> 分鐘（包含 Google 日曆的行程）</div>
+    </div>
+    <div class="rm-sec">
+      <label class="rm-ck"><input type="checkbox" id="rmTodo"> ⏰ 待辦快截止</label>
+      <div class="row small">截止前 <input type="number" id="rmLead" min="0" max="1440" style="width:76px"> 分鐘提醒一次，到時間再提醒一次</div>
+    </div>
+    <div class="rm-sec">
+      <label class="rm-ck"><input type="checkbox" id="rmSupp"> ⏰ 習慣的提醒時間</label>
+      <div class="muted small">在每個習慣的「✏️ 編輯」裡設定提醒時間（例如吃藥 08:30、12:30、20:30），時間到還沒做完才會提醒</div>
+    </div>
+    <div class="rm-sec">
+      <label class="rm-ck"><input type="checkbox" id="rmDaily"> 🏃 今日任務還沒做完</label>
+      <div class="row small">每天 <input type="time" id="rmDailyT"> 提醒還剩幾項</div>
+    </div>
+    <div class="rm-sec">
+      <label class="rm-ck"><input type="checkbox" id="rmMove"> 🧘 起來動一動、喝水</label>
+      <div class="row small">每 <input type="number" id="rmEvery" min="15" max="240" step="5" style="width:70px"> 分鐘，從 <input type="time" id="rmFrom"> 到 <input type="time" id="rmTo"></div>
+    </div>
+    <div class="row" style="margin-top:16px;justify-content:flex-end">
+      <button type="button" class="ghost" id="rmTest" style="margin-right:auto">送一則測試通知</button>
+      <button type="button" class="btn hidden" id="rmPerm">允許通知</button>
+      <button type="button" class="ghost" id="rmClose">關閉</button>
+    </div>
+  </form>
+</div>
+
 <!-- Google 同步設定視窗 -->
 <div class="modal-bg hidden" id="gModal">
   <div class="modal">
@@ -512,22 +550,23 @@
 </div>
 
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="js/core.js?v=202611301900"></script>
-<script src="js/calendar.js?v=202611301900"></script>
-<script src="js/todo.js?v=202611301900"></script>
-<script src="js/money.js?v=202611301900"></script>
-<script src="js/backup.js?v=202611301900"></script>
-<script src="js/google-calendar.js?v=202611301900"></script>
-<script src="js/sync-merge.js?v=202611301900"></script>
-<script src="js/drive-sync.js?v=202611301900"></script>
-<script src="js/habits.js?v=202611301900"></script>
-<script src="js/daily-rank.js?v=202611301900"></script>
-<script src="js/health.js?v=202611301900"></script>
-<script src="js/pomodoro.js?v=202611301900"></script>
-<script src="js/food-db.js?v=202611301900"></script>
-<script src="js/diet.js?v=202611301900"></script>
-<script src="js/workout.js?v=202611301900"></script>
-<script src="js/today.js?v=202611301900"></script>
-<script src="js/main.js?v=202611301900"></script>
+<script src="js/core.js?v=202612041700"></script>
+<script src="js/calendar.js?v=202612041700"></script>
+<script src="js/todo.js?v=202612041700"></script>
+<script src="js/money.js?v=202612041700"></script>
+<script src="js/backup.js?v=202612041700"></script>
+<script src="js/google-calendar.js?v=202612041700"></script>
+<script src="js/sync-merge.js?v=202612041700"></script>
+<script src="js/drive-sync.js?v=202612041700"></script>
+<script src="js/habits.js?v=202612041700"></script>
+<script src="js/daily-rank.js?v=202612041700"></script>
+<script src="js/health.js?v=202612041700"></script>
+<script src="js/pomodoro.js?v=202612041700"></script>
+<script src="js/food-db.js?v=202612041700"></script>
+<script src="js/diet.js?v=202612041700"></script>
+<script src="js/workout.js?v=202612041700"></script>
+<script src="js/today.js?v=202612041700"></script>
+<script src="js/reminders.js?v=202612041700"></script>
+<script src="js/main.js?v=202612041700"></script>
 </body>
 </html>

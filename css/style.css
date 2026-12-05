@@ -451,3 +451,10 @@ h2{font-size:17px;margin:0 0 12px}
 .hi.done .hprog{color:var(--amber);font-weight:600}
 .htime{display:inline-flex;align-items:center;gap:2px}
 .htime input{width:auto;padding:4px 6px}
+/* 🔔 提醒設定視窗 */
+.rm-sec{border-top:1px solid var(--line);margin-top:12px;padding-top:12px;display:grid;gap:8px}
+.rm-ck{display:flex!important;gap:8px;align-items:center;color:var(--text)!important;font-size:15px!important;font-weight:600;margin:0!important}
+.rm-ck input{width:auto!important}
+#rmForm{max-height:calc(100vh - 32px);overflow:auto}
+#rmForm input{width:auto}
+.rm-sec input[type=time]{padding:4px 6px}

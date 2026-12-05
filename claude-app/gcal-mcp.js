@@ -128,3 +128,15 @@ setInterval(()=>{if(gReady()&&!document.hidden) gSync(true);},5*60e3);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&gReady()) gSync(true);});
 // 連接器在 App 載入後才拿得到；之前連過就自動接上（第一次要使用者按按鈕，Claude 才會問要不要允許）
 cUse('mcp').then(m=>{G.mcp=m; if(m&&G.want) gConnect(); else gStatus();});
+// 手機提醒（js/reminders.js）用：讀、建、刪原始的事件
+async function gPhList(cal,s,e){
+  const out=[]; let pageToken;
+  for(let i=0;i<4;i++){
+    const d=await gCall('list_events',{calendarId:cal,startTime:localIso(s),endTime:localIso(e),pageSize:250,...(pageToken?{pageToken}:{})});
+    out.push(...(d.events||[])); pageToken=d.nextPageToken; if(!pageToken) break;
+  }
+  return out;
+}
+const gPhCreate=(cal,w)=>gCall('create_event',{calendarId:cal,summary:w.title,startTime:localIso(new Date(w.at)),endTime:localIso(new Date(w.at+5*6e4)),
+  description:w.desc,overrideReminders:[{method:'popup',minutes:0}],availability:'AVAILABILITY_FREE',colorId:'8',notificationLevel:'NONE'});
+const gPhDelete=(cal,id)=>gCall('delete_event',{calendarId:cal,eventId:id,notificationLevel:'NONE'});

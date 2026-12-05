@@ -155,7 +155,10 @@ function beep(){
       g.gain.setValueAtTime(.25,ac.currentTime+t); g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+t+.3); o.start(ac.currentTime+t); o.stop(ac.currentTime+t+.3);});
   }catch(e){}
 }
-function notify(msg){try{if('Notification' in window&&Notification.permission==='granted') new Notification('🍅 番茄鐘',{body:msg});}catch(e){}}
+function notify(msg,title='🍅 番茄鐘'){
+  try{if('Notification' in window&&Notification.permission==='granted') new Notification(title,{body:msg});}catch(e){}
+  if(!document.hidden) toast(`${title}　${msg}`);
+}
 
 /* 頂部的小計時器：在其他分頁也看得到番茄鐘、習慣計時 */
 function renderMini(){
